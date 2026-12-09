@@ -43,8 +43,8 @@ $env:ZX_SECURE_COOKIES = 'false'
 
 $stdout = Join-Path $repo 'logs/e2e-backend.log'
 $stderr = Join-Path $repo 'logs/e2e-backend.err.log'
-$jar = Join-Path $backend 'target/studio-0.0.1-SNAPSHOT.jar'
-$backendProcess = Start-Process -FilePath 'java' -PassThru -NoNewWindow -WorkingDirectory $backend `
+$jar = Join-Path $backend 'studio-runtime/target/studio-0.0.1-SNAPSHOT.jar'
+$backendProcess = Start-Process -FilePath 'java' -PassThru -WindowStyle Hidden -WorkingDirectory $backend `
   -ArgumentList @('-jar', $jar, '--spring.profiles.active=e2e') `
   -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 

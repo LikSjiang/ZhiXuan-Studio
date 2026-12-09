@@ -12,7 +12,7 @@
     "build-only": "vite build",
     "type-check": "vue-tsc --build",
     "format": "prettier --write --experimental-cli src/",
-    "dev:backend": "mvn -f ../backend/pom.xml spring-boot:run",
+    "dev:backend": "mvn -f ../backend/pom.xml -pl studio-runtime -am spring-boot:run",
     "e2e:all": "playwright test"
   },
   "dependencies": {

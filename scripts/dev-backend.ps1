@@ -17,7 +17,7 @@ $env:ZX_PORT = "$Port"
 if ($AuthorPassword) { $env:ZX_AUTHOR_PASSWORD = $AuthorPassword }
 Push-Location $backend
 try {
-  & .\mvnw.cmd spring-boot:run '-Dspring-boot.run.profiles=dev'
+  & .\mvnw.cmd -pl studio-runtime -am spring-boot:run '-Dspring-boot.run.profiles=dev'
 }
 finally {
   Pop-Location

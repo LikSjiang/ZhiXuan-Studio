@@ -26,7 +26,7 @@ See [Vite Configuration Reference](https://vite.dev/config/).
 ## Project Setup
 
 ```powershell
-npm install
+npm ci
 ```
 
 ### Compile and Hot-Reload for Development
@@ -78,7 +78,11 @@ pwsh ../scripts/e2e.ps1
 
 ## 目录
 
-- `src/api/`：HTTP 客户端（自动附带 `X-CSRF-Token` 双提交）、类型与各领域 API
-- `src/stores/`：Pinia 会话与书籍状态
-- `src/pages/`：登录页与工作台布局
-- `src/features/{editor,timeline,offline,ai,backup,settings}`：按领域拆分的功能骨架
+- `src/app/`：应用入口、根组件、路由与工作台布局
+- `src/shared/api/`：HTTP 客户端（自动附带 `X-CSRF-Token` 双提交）与统一错误类型
+- `src/shared/styles/`：设计令牌与全局样式
+- `src/features/auth/`：登录/会话/设备，自包含 `api / store / types / views`
+- `src/features/books/`：书籍列表与新建，自包含 `api / store / types / views`
+- `src/features/{editor,timeline,offline,ai,backup}/views/`：按领域拆分的功能视图骨架
+
+`offline` 是前端产品名称，对应后端规划中的 `sync` 模块；两者当前均未接入离线同步实现。

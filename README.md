@@ -6,7 +6,8 @@
 
 | 路径 | 说明 |
 | --- | --- |
-| `backend/` | Spring Boot 4.2 + Java 21 后端（Maven Wrapper），分层 `api / auth / book / cli` |
+| `backend/` | Spring Boot 4.2 + Java 21 模块化单体，Maven 多模块 `common / api / core / as / runtime` |
+| `backend/README.md` | 后端模块职责、依赖方向、类放置规则与常用命令 |
 | `frontend/` | Vue 3 + TypeScript + Vite + Pinia 前端，Playwright 端到端测试 |
 | `docs/api/openapi.yaml` | API 契约（OpenAPI 3.1） |
 | `docs/技术方案/` | 技术实施方案 |
@@ -42,7 +43,7 @@ pwsh ./scripts/dev-frontend.ps1
 - `POST /api/v1/auth/logout`：清除会话与 cookie
 - 所有写操作必须携带 `X-CSRF-Token`，与 `csrf_token` cookie 双提交一致，否则 `403 CSRF_TOKEN_MISMATCH`
 - `GET /api/v1/books`、`POST /api/v1/books`、`GET /api/v1/books/{bookId}`：书籍隔离骨架；跨工作区或不存在统一 `404 NOT_FOUND`
-- 口令恢复：停服务后 `java -jar target/studio-0.0.1-SNAPSHOT.jar --reset-password=author`
+- 口令恢复：停服务后在 `backend/` 执行 `java -jar studio-runtime/target/studio-0.0.1-SNAPSHOT.jar --reset-password=author`
 
 当前会话保存在服务端内存中（重启即失效，安全兜底）；多实例部署前需替换为加密的 PostgreSQL 会话表。
 
@@ -50,7 +51,7 @@ pwsh ./scripts/dev-frontend.ps1
 
 ```powershell
 # 后端集成测试（真实 PostgreSQL，覆盖登录/会话/CSRF/设备撤销/限速/书籍隔离）
-cd ./backend; ./mvnw.cmd test
+cd ./backend; ./mvnw.cmd clean test
 
 # 前端类型检查与构建
 cd ./frontend; npm run build
