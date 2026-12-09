@@ -1,0 +1,4164 @@
+openapi: 3.1.0
+info:
+  title: ZhiXuan Studio API
+  version: 1.0.0-draft
+  description: |
+    知玄创作工作台（私有、自托管、单作者、多书籍）的 API 契约草案。
+
+    约定：
+    - 所有路径均位于 `/api/v1` 前缀下；`servers[0].url` 已包含该前缀。
+    - 登录采用 HttpOnly + Secure + SameSite=Strict 的会话 cookie（技术方案 §3.10）。
+      所有写操作还必须携带 `X-CSRF-Token`（与 `csrf_token` cookie 双提交一致）。
+    - 所有写操作和部分读操作必须携带 `Idempotency-Key`（UUID），同一键重放返回首次结果；
+      同一键携带不同载荷返回 `409 IDEMPOTENCY_PAYLOAD_MISMATCH`。
+    - 所有带 `{bookId}` 的路径都由服务端校验工作区归属；跨书越权访问返回 `404 NOT_FOUND`，不泄露存在性。
+    - 版本冲突一律返回 `409` 并保留双方内容，绝不静默覆盖；错误统一使用 `ErrorEnvelope`。
+    - 本文件是评审草案，不代表任何接口已经发布。
+  license:
+    name: Private (see repository LICENSE)
+servers:
+  - url: https://{host}/api/v1
+    description: 自托管实例（HTTPS 由反向代理终止）
+    variables:
+      host:
+        default: zhi-xuan.local
+        description: 作者自托管的域名
+tags:
+  - name: auth
+    description: 登录、会话与设备撤销
+  - name: books
+    description: 书库与书籍
+  - name: chapters
+    description: 章节、正文、历史版本与回收站
+  - name: outline
+    description: 多级大纲与细纲
+  - name: knowledge
+    description: 实体、属性、视角与关系
+  - name: timeline
+    description: 事件、时点、库存与章节重排
+  - name: sync
+    description: 整书离线与增量同步
+  - name: rules
+    description: 固定表单规则、推演与入账
+  - name: ai
+    description: 显式 AI 任务与候选
+  - name: search
+    description: 单书 / 跨书搜索与统计
+  - name: transfer
+    description: Markdown 导入导出
+  - name: backup
+    description: 手动加密备份与恢复
+security:
+  - sessionCookie: []
+paths:
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: 单账户登录
+      description: 验证用户名与密码，成功后下发 HttpOnly 会话 cookie 与 CSRF cookie。失败响应不区分“用户名不存在”和“密码错误”。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username, password, deviceName]
+              properties:
+                username:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                password:
+                  type: string
+                  minLength: 8
+                  maxLength: 256
+                  writeOnly: true
+                deviceName:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                  description: 显示在设备列表中的名称
+      responses:
+        '200':
+          description: 登录成功，响应设置 `zx_session` 与 `csrf_token` cookie
+          headers:
+            Set-Cookie:
+              description: "`zx_session=...; HttpOnly; Secure; SameSite=Strict` 与 `csrf_token=...; Secure; SameSite=Strict`"
+              schema:
+                type: string
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /auth/session:
+    get:
+      tags: [auth]
+      operationId: getSession
+      summary: 当前会话与设备信息
+      responses:
+        '200':
+          description: 当前登录会话
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /auth/devices:
+    get:
+      tags: [auth]
+      operationId: listDevices
+      summary: 查看已登录设备
+      responses:
+        '200':
+          description: 设备列表，按最近活跃时间倒序
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Device' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /auth/devices/{deviceId}:
+    delete:
+      tags: [auth]
+      operationId: revokeDevice
+      summary: 撤销指定设备的会话
+      description: 撤销后该设备已签发的会话 cookie 立即失效；当前设备也可被撤销，响应后需重新登录。
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204': { description: 已撤销 }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /books:
+    get:
+      tags: [books]
+      operationId: listBooks
+      summary: 列出工作区内的书籍
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 512
+          description: 分页游标，不透明字符串
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: includeArchived
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: 书籍列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/BookSummary' }
+                  nextCursor:
+                    type: [string, 'null']
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+    post:
+      tags: [books]
+      operationId: createBook
+      summary: 创建书籍
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BookCreate' }
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Book' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /books/{bookId}:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+    get:
+      tags: [books]
+      operationId: getBook
+      summary: 获取单本书详情
+      responses:
+        '200':
+          description: 书籍详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Book' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [books]
+      operationId: updateBook
+      summary: 更新书籍基础信息或归档状态
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [baseVersion]
+              properties:
+                baseVersion:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description: |
+                  { type: [string, 'null'], maxLength: 5000 }
+                coverAttachmentId:
+                  type: [string, 'null']
+                  format: uuid
+                status:
+                  enum: [active, archived]
+      responses:
+        '200':
+          description: 更新后的书籍
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Book' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+
+  /books/{bookId}/chapters:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+    get:
+      tags: [chapters]
+      operationId: listChapters
+      summary: 章节目录（含顺序与字数）
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 512
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 200
+        - name: includeDeleted
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: 章节列表，按 `positionKey` 排序
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ChapterSummary' }
+                  nextCursor:
+                    type: [string, 'null']
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [chapters]
+      operationId: createChapter
+      summary: 在指定位置新增章节
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [title, baseTimelineRevision]
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                afterChapterId:
+                  type: [string, 'null']
+                  format: uuid
+                  description: 为空时追加到末尾
+                baseTimelineRevision:
+                  type: integer
+                  format: int64
+                  minimum: 1
+      responses:
+        '201':
+          description: 已创建；时间线版本已递增
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Chapter' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+  /books/{bookId}/chapters/{chapterId}:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+      - $ref: '#/components/parameters/ChapterId'
+    get:
+      tags: [chapters]
+      operationId: getChapter
+      summary: 获取章节与当前正文
+      responses:
+        '200':
+          description: 章节详情（含当前正文与版本）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Chapter' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [chapters]
+      operationId: updateChapter
+      summary: 重命名章节
+      description: 调整顺序请走重排预览；正文请走 `saves`。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [baseVersion, title]
+              properties:
+                baseVersion:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+      responses:
+        '200':
+          description: 更新后的章节
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Chapter' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+
+  /books/{bookId}/chapters/{chapterId}/saves:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+      - $ref: '#/components/parameters/ChapterId'
+    post:
+      tags: [chapters]
+      operationId: saveChapterText
+      summary: 保存正文
+      description: |
+        携带 `baseVersion` 做乐观锁。若版本已变化，返回 `409 VERSION_CONFLICT`，
+        响应含 `authorVersion`（本地基线）、`serverVersion`（当前服务端版本）与差异摘要，
+        客户端必须保留本地内容并交由作者处理，禁止自动覆盖。
+        保存成功后可生成正文历史快照（`revisionId` 非空）并进入同步 Outbox。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [baseVersion, canonicalDoc, saveReason]
+              properties:
+                baseVersion:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                canonicalDoc:
+                  $ref: '#/components/schemas/CanonicalDocument'
+                saveReason:
+                  enum: [autosave, manual, switch, restore]
+                clientSavedAt:
+                  type: [string, 'null']
+                  format: date-time
+      responses:
+        '200':
+          description: 已保存
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [documentId, version, timelineRevision, revisionId]
+                properties:
+                  documentId:
+                    type: string
+                    format: uuid
+                  version:
+                    type: integer
+                    format: int64
+                  timelineRevision:
+                    type: integer
+                    format: int64
+                  revisionId:
+                    type: [string, 'null']
+                    format: uuid
+                    description: 本次是否生成历史快照；为空表示沿用上一快照
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: 版本冲突；响应保留双方内容，客户端不得自动覆盖
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VersionConflictEnvelope' }
+        '423': { $ref: '#/components/responses/WorkspaceSwitching' }
+
+  /books/{bookId}/chapters/{chapterId}/revisions:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+      - $ref: '#/components/parameters/ChapterId'
+    get:
+      tags: [chapters]
+      operationId: listChapterRevisions
+      summary: 正文历史版本列表
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 512
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: 历史版本，按创建时间倒序
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, retentionDays]
+                properties:
+                  retentionDays:
+                    type: integer
+                    description: 未 pin 版本的默认保留天数（30）
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/DocumentRevision' }
+                  nextCursor:
+                    type: [string, 'null']
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /books/{bookId}/chapters/{chapterId}/revisions/{revisionId}:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+      - $ref: '#/components/parameters/ChapterId'
+      - $ref: '#/components/parameters/RevisionId'
+    get:
+      tags: [chapters]
+      operationId: getChapterRevision
+      summary: 获取指定历史版本内容
+      description: 离线时也可由本地缓存提供；服务端仅返回仍在保留期内或被 pin 的版本。
+      responses:
+        '200':
+          description: 历史版本内容
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentRevisionDetail' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '410':
+          description: 历史版本已过保留期且未被 pin，已被清理
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    patch:
+      tags: [chapters]
+      operationId: updateRevisionPin
+      summary: 手动保留（pin）或取消保留历史版本
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [pinned]
+              properties:
+                pinned:
+                  type: boolean
+      responses:
+        '200':
+          description: 更新后的版本元信息
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentRevision' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /books/{bookId}/chapters/{chapterId}/revisions/{revisionId}/restore:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+      - $ref: '#/components/parameters/ChapterId'
+      - $ref: '#/components/parameters/RevisionId'
+    post:
+      tags: [chapters]
+      operationId: restoreChapterRevision
+      summary: 从历史版本恢复为新的正文版本
+      description: 恢复不覆写既有历史，而是创建新的正文版本；`expectedVersion` 用于确认目标自预览后未变化。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirmed, expectedVersion]
+              properties:
+                confirmed:
+                  const: true
+                expectedVersion:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                pinned:
+                  type: boolean
+                  default: false
+      responses:
+        '200':
+          description: 已恢复为新的正文版本
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [documentId, version, newRevisionId, sourceRevisionId]
+                properties:
+                  documentId:
+                    type: string
+                    format: uuid
+                  version:
+                    type: integer
+                    format: int64
+                  newRevisionId:
+                    type: string
+                    format: uuid
+                  sourceRevisionId:
+                    type: string
+                    format: uuid
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '410':
+          description: 源版本已过保留期且未被 pin
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+  /books/{bookId}/chapter-delete-previews:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+    post:
+      tags: [chapters]
+      operationId: createChapterDeletePreview
+      summary: 创建章节删除影响预览
+      description: 返回正文、大纲、事件、伏笔、来源引用的受影响情况与时间线差异；存在阻断问题（如来源失效未解决）时 `status=BLOCKED`，不可确认。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [chapterId, baseTimelineRevision]
+              properties:
+                chapterId:
+                  type: string
+                  format: uuid
+                baseTimelineRevision:
+                  type: integer
+                  format: int64
+                  minimum: 1
+      responses:
+        '200':
+          description: 预览已计算
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Preview' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+
+  /books/{bookId}/chapter-delete-previews/{previewId}/confirm:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+      - $ref: '#/components/parameters/PreviewId'
+    post:
+      tags: [chapters]
+      operationId: confirmChapterDelete
+      summary: 确认软删除章节并停用相关事件
+      description: 幂等；预览过期或依赖变化返回 `409 PREVIEW_STALE`。章节进入回收站，默认保留 30 天。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirmed, fingerprint]
+              properties:
+                confirmed:
+                  const: true
+                fingerprint:
+                  type: string
+                  minLength: 1
+      responses:
+        '200':
+          description: 已删除；返回回收站条目
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecycleEntry' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /books/{bookId}/recycle:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+    get:
+      tags: [chapters]
+      operationId: listRecycleEntries
+      summary: 查看回收站
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 512
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: includeExpired
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: 回收站条目（未过期默认前置）
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, retentionDays]
+                properties:
+                  retentionDays:
+                    type: integer
+                    default: 30
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/RecycleEntry' }
+                  nextCursor:
+                    type: [string, 'null']
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /books/{bookId}/recycle/{entryId}/restore:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+      - name: entryId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [chapters]
+      operationId: restoreRecycleEntry
+      summary: 从回收站恢复章节
+      description: |
+        恢复前必须展示将重新启用的事件、伏笔和引用影响；`acknowledgedConflicts` 需显式确认。
+        超过保留期返回 `410`。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirmed]
+              properties:
+                confirmed:
+                  const: true
+                acknowledgedConflicts:
+                  type: array
+                  items: { type: string }
+                  default: []
+      responses:
+        '200':
+          description: 已恢复的章节
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Chapter' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '410':
+          description: 已超过回收站保留期
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+
+  /books/{bookId}/outline/nodes:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+    get:
+      tags: [outline]
+      operationId: getOutlineTree
+      summary: 获取多级大纲树
+      responses:
+        '200':
+          description: 大纲节点树（总纲/篇纲/卷纲/细纲）
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [roots, bookVersion]
+                properties:
+                  bookVersion:
+                    type: integer
+                    format: int64
+                  roots:
+                    type: array
+                    items: { $ref: '#/components/schemas/OutlineNode' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [outline]
+      operationId: createOutlineNode
+      summary: 新建大纲节点
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [type, title, parentId, baseVersion]
+              properties:
+                type:
+                  enum: [overview, arc, volume, detail]
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                parentId:
+                  type: [string, 'null']
+                  format: uuid
+                baseVersion:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                status:
+                  enum: [planned, in_progress, done, dropped]
+                  default: planned
+                pacingTags:
+                  type: array
+                  items: { type: string, maxLength: 32 }
+                  maxItems: 20
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OutlineNode' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /books/{bookId}/outline/nodes/{nodeId}:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+      - name: nodeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      tags: [outline]
+      operationId: updateOutlineNode
+      summary: 更新或移动大纲节点
+      description: 移动父级时校验不能形成循环；若影响章节顺序，必须走重排预览，不能在此隐式改写正文。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [baseVersion]
+              properties:
+                baseVersion:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                content:
+                  type: [string, 'null']
+                  maxLength: 100000
+                parentId:
+                  type: [string, 'null']
+                  format: uuid
+                status:
+                  enum: [planned, in_progress, done, dropped]
+                pacingTags:
+                  type: array
+                  items: { type: string, maxLength: 32 }
+                  maxItems: 20
+                chapterId:
+                  type: [string, 'null']
+                  format: uuid
+                  description: 细纲关联的章节
+      responses:
+        '200':
+          description: 更新后的节点
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OutlineNode' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+    delete:
+      tags: [outline]
+      operationId: deleteOutlineNode
+      summary: 删除大纲节点
+      description: 删除不隐式改写章节、事件或正文；存在子节点时需先处理子节点或显式确认级联。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - name: baseVersion
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '204': { description: 已删除 }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+  /books/{bookId}/entities:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+    get:
+      tags: [knowledge]
+      operationId: listEntities
+      summary: 列出设定实体
+      parameters:
+        - name: category
+          in: query
+          schema:
+            type: string
+            maxLength: 64
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 512
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: 实体列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/EntitySummary' }
+                  nextCursor:
+                    type: [string, 'null']
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [knowledge]
+      operationId: createEntity
+      summary: 创建实体（含别名与属性）
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EntityWrite' }
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Entity' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /books/{bookId}/entities/{entityId}:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+      - name: entityId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [knowledge]
+      operationId: getEntity
+      summary: 获取实体详情（可按视角与时点）
+      parameters:
+        - name: viewpoint
+          in: query
+          schema:
+            enum: [truth, disguised, character_known, reader_known, future]
+            default: truth
+        - name: at
+          $ref: '#/components/parameters/TimePointQuery'
+      responses:
+        '200':
+          description: 实体详情；按 viewpoint 与时点过滤属性
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Entity' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+    patch:
+      tags: [knowledge]
+      operationId: updateEntity
+      summary: 更新实体、别名或属性
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  required: [baseVersion]
+                  properties:
+                    baseVersion:
+                      type: integer
+                      format: int64
+                      minimum: 1
+                - $ref: '#/components/schemas/EntityWrite'
+      responses:
+        '200':
+          description: 更新后的实体
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Entity' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+
+  /books/{bookId}/entities/{entityId}/relations:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+      - name: entityId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [knowledge]
+      operationId: listEntityRelations
+      summary: 获取实体的关系（可按时点）
+      parameters:
+        - name: at
+          $ref: '#/components/parameters/TimePointQuery'
+      responses:
+        '200':
+          description: 关系列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/EntityRelation' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [knowledge]
+      operationId: createEntityRelation
+      summary: 建立同书实体关系
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [targetEntityId, relationType, direction]
+              properties:
+                targetEntityId:
+                  type: string
+                  format: uuid
+                relationType:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                direction:
+                  enum: [directed, undirected]
+                description: |
+                  { type: [string, 'null'], maxLength: 5000 }
+                sourceReferenceId:
+                  type: [string, 'null']
+                  format: uuid
+                validFrom:
+                  $ref: '#/components/schemas/TimePoint'
+      responses:
+        '201':
+          description: 已建立
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EntityRelation' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /books/{bookId}/timeline/query:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+    post:
+      tags: [timeline]
+      operationId: queryTimelineState
+      summary: 查询章初 / 某事件后 / 章末的状态
+      description: |
+        状态 = 初始基线 + 截至该时点的有效事件依次折叠。缺失前置状态返回 `unknowns`，
+        不补造事实；返回 `timelineRevision` 与每个值的事件来源。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [timePoint]
+              properties:
+                timePoint: { $ref: '#/components/schemas/TimePoint' }
+                subjects:
+                  type: array
+                  items: { type: string, format: uuid }
+                  description: 只看这些实体；为空返回全部
+      responses:
+        '200':
+          description: 时点状态
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [timelineRevision, timePoint, subjects, unknowns]
+                properties:
+                  timelineRevision:
+                    type: integer
+                    format: int64
+                  timePoint: { $ref: '#/components/schemas/TimePoint' }
+                  subjects:
+                    type: array
+                    items: { $ref: '#/components/schemas/SubjectState' }
+                  unknowns:
+                    type: array
+                    items: { $ref: '#/components/schemas/UnknownItem' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /books/{bookId}/events:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+    get:
+      tags: [timeline]
+      operationId: listEvents
+      summary: 按章内顺序列出事件
+      parameters:
+        - name: chapterId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: includeInactive
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: 事件列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, timelineRevision]
+                properties:
+                  timelineRevision:
+                    type: integer
+                    format: int64
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/TimelineEvent' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [timeline]
+      operationId: createEvent
+      summary: 记录事件及其结构化变更
+      description: 库存转移必须成对出现（transferOut/transferIn 同一事件），否则返回 `400`。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [chapterId, sequenceInChapter, description, changes, baseTimelineRevision]
+              properties:
+                chapterId:
+                  type: string
+                  format: uuid
+                sequenceInChapter:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                description: |
+                  { type: string, minLength: 1, maxLength: 5000 }
+                sourceReferenceId:
+                  type: [string, 'null']
+                  format: uuid
+                changes:
+                  type: array
+                  minItems: 1
+                  items: { $ref: '#/components/schemas/EventChange' }
+                baseTimelineRevision:
+                  type: integer
+                  format: int64
+                  minimum: 1
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TimelineEvent' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /books/{bookId}/events/{eventId}:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+      - name: eventId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      tags: [timeline]
+      operationId: updateEvent
+      summary: 修改事件、章内顺序或停用事件
+      description: 影响后续状态时客户端必须先展示影响；确认请求携带 `previewId` 与 `fingerprint`。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [baseVersion, baseTimelineRevision]
+              properties:
+                baseVersion:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                baseTimelineRevision:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                description: |
+                  { type: string, minLength: 1, maxLength: 5000 }
+                sequenceInChapter:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                isActive:
+                  type: boolean
+                changes:
+                  type: array
+                  minItems: 1
+                  items: { $ref: '#/components/schemas/EventChange' }
+                previewId:
+                  type: [string, 'null']
+                  format: uuid
+                  description: 影响预览（如有）
+                fingerprint:
+                  type: [string, 'null']
+                  minLength: 1
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TimelineEvent' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /books/{bookId}/inventory:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+    get:
+      tags: [timeline]
+      operationId: getInventoryAt
+      summary: 按时点查看持有量
+      parameters:
+        - name: holderId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: at
+          $ref: '#/components/parameters/TimePointQuery'
+      responses:
+        '200':
+          description: 持有量与来源
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [timelineRevision, items, unknowns]
+                properties:
+                  timelineRevision:
+                    type: integer
+                    format: int64
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/InventoryHolding' }
+                  unknowns:
+                    type: array
+                    items: { $ref: '#/components/schemas/UnknownItem' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /books/{bookId}/reorder-previews:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+    post:
+      tags: [timeline]
+      operationId: createReorderPreview
+      summary: 创建章节重排影响预览
+      description: 基于当前 `timelineRevision` 重新计算受影响的状态、关系和库存；存在阻断问题（库存不足、未知前置、无效引用）时 `status=BLOCKED`，不可确认。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [baseTimelineRevision, orderedChapterIds]
+              properties:
+                baseTimelineRevision:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                orderedChapterIds:
+                  type: array
+                  minItems: 1
+                  uniqueItems: true
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        '200':
+          description: 预览已完整计算；只有无阻断问题且未过期时可确认
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Preview' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /books/{bookId}/reorder-previews/{previewId}/confirm:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+      - $ref: '#/components/parameters/PreviewId'
+    post:
+      tags: [timeline]
+      operationId: confirmReorderPreview
+      summary: 在版本与影响预览仍有效时原子确认章节重排
+      description: 同一事务中重排、递增 `timelineRevision` 并写审计；过期返回 `409 PREVIEW_STALE`。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirmed, fingerprint]
+              properties:
+                confirmed:
+                  const: true
+                fingerprint:
+                  type: string
+                  minLength: 1
+      responses:
+        '200':
+          description: 已确认重排
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [applied, timelineRevision, mutationId]
+                properties:
+                  applied:
+                    const: true
+                  timelineRevision:
+                    type: integer
+                    format: int64
+                  mutationId:
+                    type: string
+                    format: uuid
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: PREVIEW_STALE 或预览含阻断错误；必须展示原因并重新计算
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+
+  /books/{bookId}/sync/pull:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+    get:
+      tags: [sync]
+      operationId: pullChanges
+      summary: 拉取增量变化与新游标
+      description: 客户端必须先持久化变化与游标再显示进度，避免游标前移但数据未落盘。
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 512
+          description: 上次同步游标；为空表示首次拉取
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 200
+      responses:
+        '200':
+          description: 增量变化
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [changes, nextCursor, hasMore]
+                properties:
+                  changes:
+                    type: array
+                    items: { $ref: '#/components/schemas/SyncChange' }
+                  nextCursor:
+                    type: string
+                    maxLength: 512
+                  hasMore:
+                    type: boolean
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+
+  /books/{bookId}/sync/push:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+    post:
+      tags: [sync]
+      operationId: pushChanges
+      summary: 提交本地变更操作（按操作逐个原子应用）
+      description: |
+        每个操作带 `mutationId` 与 `baseVersion`。服务端按幂等键去重，逐操作原子应用；
+        返回已应用、冲突、需重放三类集合；批次只部分应用也必须返回完整回执，不能重做已应用操作。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [operations]
+              properties:
+                operations:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: { $ref: '#/components/schemas/SyncOperation' }
+      responses:
+        '200':
+          description: 批次回执
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SyncPushReceipt' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '423': { $ref: '#/components/responses/WorkspaceSwitching' }
+
+  /books/{bookId}/offline-manifest:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+    get:
+      tags: [sync]
+      operationId: getOfflineManifest
+      summary: 整书离线下载清单
+      description: 只有全部条目持久化并校验通过，客户端才能标记为可离线使用；无法下载的内容必须明确列出。
+      responses:
+        '200':
+          description: 离线清单
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfflineManifest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /books/{bookId}/rules:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+    get:
+      tags: [rules]
+      operationId: listRules
+      summary: 列出规则与配方
+      parameters:
+        - name: kind
+          in: query
+          schema:
+            enum: [recipe, battle]
+            default: recipe
+        - name: activeOnly
+          in: query
+          schema:
+            type: boolean
+            default: true
+      responses:
+        '200':
+          description: 规则列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/RuleSummary' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [rules]
+      operationId: createRule
+      summary: 创建规则（首版仅固定表单 + 有限比较）
+      description: |
+        只接受固定表单结构：材料/产物（名称、数量、单位）、条件（比较运算符 + 操作数）。
+        不支持公式、脚本、字符串/日期函数或跨规则引用；越界返回 `422 RULE_SCHEMA_VALIDATION_FAILED`。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RuleDefinitionWrite' }
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RuleDefinition' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /books/{bookId}/rules/{ruleId}/revisions:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+      - name: ruleId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [rules]
+      operationId: listRuleRevisions
+      summary: 查看规则的不可变版本历史
+      responses:
+        '200':
+          description: 版本列表（新版本永远新增，不原地修改）
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/RuleSummary' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [rules]
+      operationId: createRuleRevision
+      summary: 发布规则的新版本
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/RuleDefinitionWrite'
+                - type: object
+                  required: [baseRevision]
+                  properties:
+                    baseRevision:
+                      type: integer
+                      format: int64
+                      minimum: 1
+      responses:
+        '201':
+          description: 新版本
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RuleDefinition' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /books/{bookId}/simulations:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+    post:
+      tags: [rules]
+      operationId: runSimulation
+      summary: 执行无副作用推演
+      description: |
+        相同规范化输入 + 规则版本（+ 随机种子）必须返回相同结果；推演不修改正式库存或剧情。
+        缺少材料、单位不匹配或前置状态未知时返回 `422`，并在 `missing` 中列出原因。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind, timePoint, ruleRevisionIds]
+              properties:
+                kind:
+                  enum: [recipe, battle]
+                timePoint: { $ref: '#/components/schemas/TimePoint' }
+                ruleRevisionIds:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+                    format: uuid
+                participants:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+                seed:
+                  type: [integer, 'null']
+                  format: int64
+                  description: 规则含随机因素时必填
+      responses:
+        '200':
+          description: 推演结果（候选，不自动入账）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Simulation' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /books/{bookId}/simulations/{simulationId}/postings:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+      - name: simulationId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [rules]
+      operationId: postSimulation
+      summary: 幂等确认推演结果并一次性写入事件和库存变化
+      description: 同一事务内校验候选状态、`expectedTimelineRevision`、对象版本和规则版本；任一步失败整体回滚。相同幂等键重放返回同一收据。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirmed, expectedTimelineRevision]
+              properties:
+                confirmed:
+                  const: true
+                expectedTimelineRevision:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                note:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '200':
+          description: 已入账；对相同幂等键重试返回同一收据
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [postingId, mutationId, timelineRevision, eventIds]
+                properties:
+                  postingId:
+                    type: string
+                    format: uuid
+                  mutationId:
+                    type: string
+                    format: uuid
+                  timelineRevision:
+                    type: integer
+                    format: int64
+                  eventIds:
+                    type: array
+                    items:
+                      type: string
+                      format: uuid
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /simulations/postings/{postingId}/revocations:
+    parameters:
+      - name: postingId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [rules]
+      operationId: revokePosting
+      summary: 申请撤销已入账推演
+      description: 先做依赖影响预览；若后续事件已依赖受影响结果，返回 `422` 并说明阻碍，不能自动撤销。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 2000
+      responses:
+        '200':
+          description: 撤销已受理（补偿事件 + 审计）
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revocationId, postingId, status]
+                properties:
+                  revocationId:
+                    type: string
+                    format: uuid
+                  postingId:
+                    type: string
+                    format: uuid
+                  status:
+                    enum: [applied, pending, blocked]
+                  blockers:
+                    type: array
+                    items:
+                      type: string
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /ai/tasks:
+    post:
+      tags: [ai]
+      operationId: createAiTask
+      summary: 创建显式 AI 任务并生成待确认的资料清单
+      description: |
+        只有作者显式触发才创建任务。创建阶段不外发任何正文；默认只使用当前时点及以前、适合当前视角的资料。
+        放宽范围必须在请求中显式给出，并在返回的 `context` 中标明新增范围与剧透提示。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiTaskCreate' }
+      responses:
+        '201':
+          description: 任务与资料清单（尚未外发）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiTask' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /ai/tasks/{taskId}:
+    parameters:
+      - name: taskId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [ai]
+      operationId: getAiTask
+      summary: 查询 AI 任务与资料清单
+      responses:
+        '200':
+          description: 任务状态
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiTask' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /ai/tasks/{taskId}/execute:
+    parameters:
+      - name: taskId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [ai]
+      operationId: executeAiTask
+      summary: 作者确认资料范围后开始任务
+      description: 幂等：重复执行返回同一结果，不得静默重复付费；超时或取消不自动重试。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirmedSourceIds]
+              properties:
+                confirmedSourceIds:
+                  type: array
+                  description: 作者确认实际发送的资料 ID；必须为本任务清单的子集
+                  items:
+                    type: string
+                    format: uuid
+                removedSourceIds:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        '200':
+          description: 已执行并生成候选
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiTask' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '502': { $ref: '#/components/responses/DependencyFailed' }
+
+  /ai/candidates/{candidateId}/accept:
+    parameters:
+      - $ref: '#/components/parameters/CandidateId'
+    post:
+      tags: [ai]
+      operationId: acceptAiCandidate
+      summary: 接受候选（全量或按条目）
+      description: 确认前不修改正式内容；目标自预览后变化返回 `409` 与差异，要求重新确认。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mode, expectedTargetVersions]
+              properties:
+                mode:
+                  enum: [all, selected]
+                selectedItemIds:
+                  type: array
+                  items:
+                    type: string
+                expectedTargetVersions:
+                  type: array
+                  minItems: 1
+                  items: { $ref: '#/components/schemas/TargetVersion' }
+      responses:
+        '200':
+          description: 仅选中的条目写入正式内容
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [acceptedItemIds, appliedVersions]
+                properties:
+                  acceptedItemIds:
+                    type: array
+                    items:
+                      type: string
+                  appliedVersions:
+                    type: array
+                    items: { $ref: '#/components/schemas/TargetVersion' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /ai/candidates/{candidateId}/discard:
+    parameters:
+      - $ref: '#/components/parameters/CandidateId'
+    post:
+      tags: [ai]
+      operationId: discardAiCandidate
+      summary: 丢弃候选
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  maxLength: 500
+      responses:
+        '204': { description: 已丢弃，不修改正式内容 }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /search:
+    get:
+      tags: [search]
+      operationId: search
+      summary: 搜索当前书或显式切换后的跨书范围
+      description: |
+        `scope=book` 必须带 `bookId`；`scope=workspace` 只返回当前工作区内可访问的书。
+        使用 PostgreSQL 内置全文检索；结果携带命中对象版本，点击时需按版本拉取最新内容。
+      parameters:
+        - name: scope
+          in: query
+          required: true
+          schema:
+            enum: [book, workspace]
+        - name: bookId
+          in: query
+          schema:
+            type: string
+            format: uuid
+          description: scope=book 时必填；服务端仍校验书籍归属
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: types
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              enum: [text, outline, entity, event]
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 512
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: 查询快照结果
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, scope, snapshotVersion]
+                properties:
+                  scope:
+                    enum: [book, workspace]
+                  snapshotVersion:
+                    type: string
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/SearchHit' }
+                  nextCursor:
+                    type: [string, 'null']
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /books/{bookId}/stats:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+    get:
+      tags: [search]
+      operationId: getBookStats
+      summary: 字数、写作活动、节奏与伏笔概览
+      description: 响应必须带统计口径、时间范围、最近计算时间与离线数据是否计入的覆盖声明。
+      parameters:
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: 统计结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookStats' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /books/{bookId}/exports/markdown:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+    post:
+      tags: [transfer]
+      operationId: exportMarkdown
+      summary: 导出 Markdown 正文
+      description: 导出不含设定、事件、规则与系统配置；响应头 `X-Export-Excludes` 给出固定说明。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [scope]
+                  properties:
+                    scope:
+                      const: book
+                - type: object
+                  additionalProperties: false
+                  required: [scope, chapterIds]
+                  properties:
+                    scope:
+                      const: chapters
+                    chapterIds:
+                      type: array
+                      minItems: 1
+                      uniqueItems: true
+                      items:
+                        type: string
+                        format: uuid
+      responses:
+        '200':
+          description: Markdown 文件流
+          headers:
+            X-Export-Excludes:
+              description: 固定为 `settings,events,rules,config`
+              schema:
+                type: string
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            text/markdown:
+              schema:
+                type: string
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /books/{bookId}/imports/previews:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+    post:
+      tags: [transfer]
+      operationId: createImportPreview
+      summary: 导入预览与格式损失报告
+      description: 确认前不写入正式内容；列出无法完整保留的格式，并在覆盖时保留旧版本。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                targetChapterId:
+                  type: [string, 'null']
+                  format: uuid
+                mode:
+                  enum: [newChapter, replace]
+                  default: newChapter
+                format:
+                  enum: [markdown, docx, txt]
+                  default: markdown
+      responses:
+        '200':
+          description: 导入预览
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportPreview' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+
+  /books/{bookId}/imports/previews/{previewId}/confirm:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+      - $ref: '#/components/parameters/PreviewId'
+    post:
+      tags: [transfer]
+      operationId: confirmImport
+      summary: 确认导入
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirmed, fingerprint]
+              properties:
+                confirmed:
+                  const: true
+                fingerprint:
+                  type: string
+                  minLength: 1
+      responses:
+        '200':
+          description: 导入结果
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [chapterId, documentVersion, lossItems]
+                properties:
+                  chapterId:
+                    type: string
+                    format: uuid
+                  documentVersion:
+                    type: integer
+                    format: int64
+                  previousVersion:
+                    type: [integer, 'null']
+                    format: int64
+                  lossItems:
+                    type: array
+                    items:
+                      type: string
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /backups:
+    post:
+      tags: [backup]
+      operationId: createBackup
+      summary: 创建手动完整工作区备份
+      description: |
+        每次都必须输入恢复口令；口令只在本次请求内存中短暂使用，不落库、不入日志或邮件。
+        当前设备存在待同步修改或冲突时阻止生成（`409`）；其他离线设备的修改无法自动纳入，响应需说明。
+        一致快照、加密与包生成可能耗时，返回任务状态供轮询。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [recoveryPassphrase]
+              properties:
+                recoveryPassphrase:
+                  type: string
+                  minLength: 12
+                  maxLength: 512
+                  writeOnly: true
+                sendEmail:
+                  type: boolean
+                  default: false
+                retentionDays:
+                  type: integer
+                  minimum: 1
+                  maximum: 30
+                  default: 7
+      responses:
+        '202':
+          description: 已接受，任务处理中
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BackupJob' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409':
+          description: 当前设备存在待同步修改或冲突；需先同步或解决
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+        '423': { $ref: '#/components/responses/WorkspaceSwitching' }
+
+  /backups/{backupId}:
+    parameters:
+      - $ref: '#/components/parameters/BackupId'
+    get:
+      tags: [backup]
+      operationId: getBackupJob
+      summary: 查询备份任务状态
+      responses:
+        '200':
+          description: 备份任务（区分包生成、登录可下载、邮件投递尝试）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BackupJob' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /backups/{backupId}/email:
+    parameters:
+      - $ref: '#/components/parameters/BackupId'
+    post:
+      tags: [backup]
+      operationId: retryBackupEmail
+      summary: 显式重试发送加密包邮件
+      description: 只发送已加密的包，绝不发送口令；超限或投递失败时任务标记失败并保留可下载包。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '202':
+          description: 已接受投递尝试
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BackupJob' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '503': { $ref: '#/components/responses/DependencyFailed' }
+
+  /backups/{backupId}/download:
+    parameters:
+      - $ref: '#/components/parameters/BackupId'
+    get:
+      tags: [backup]
+      operationId: downloadBackup
+      summary: 下载加密备份包
+      description: 每次下载都验证登录与归属；不暴露存储路径；可能返回短时一次性下载地址（302）。
+      responses:
+        '200':
+          description: 加密包流
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '302':
+          description: 重定向到受控对象存储的短时地址
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '410':
+          description: 备份包已超过保留期
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+
+  /restores:
+    post:
+      tags: [backup]
+      operationId: createRestore
+      summary: 校验并恢复为隔离副本
+      description: |
+        两阶段：先校验格式/完整性/口令/版本兼容并报告内容范围，再导入全新 ID 命名空间的副本；
+        全部成功才标记可用。失败只清理未完成的暂存副本，不影响现有工作区。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, recoveryPassphrase]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                recoveryPassphrase:
+                  type: string
+                  minLength: 12
+                  maxLength: 512
+                  writeOnly: true
+                verifyOnly:
+                  type: boolean
+                  default: false
+                  description: 只校验不导入
+      responses:
+        '202':
+          description: 已接受恢复任务
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RestoreJob' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+
+  /restores/{restoreId}:
+    parameters:
+      - name: restoreId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [backup]
+      operationId: getRestoreJob
+      summary: 查询恢复任务
+      responses:
+        '200':
+          description: 恢复任务与验证摘要
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RestoreJob' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /restores/{restoreId}/switch-previews:
+    parameters:
+      - name: restoreId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [backup]
+      operationId: createSwitchPreview
+      summary: 生成工作区切换影响预览
+      description: 显式列出当前设备已知的本地待同步变更、冲突、目标副本内容与影响。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: 切换预览
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Preview' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /restores/{restoreId}/switch:
+    parameters:
+      - name: restoreId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [backup]
+      operationId: switchWorkspace
+      summary: 作者确认切换使用恢复副本
+      description: 原工作区保留不删除；切换只原子更新活动工作区指针。恢复期间写入返回 `423`。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirmed, previewId, fingerprint]
+              properties:
+                confirmed:
+                  const: true
+                previewId:
+                  type: string
+                  format: uuid
+                fingerprint:
+                  type: string
+                  minLength: 1
+      responses:
+        '200':
+          description: 已切换
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [activeWorkspaceId, previousWorkspaceId]
+                properties:
+                  activeWorkspaceId:
+                    type: string
+                    format: uuid
+                  previousWorkspaceId:
+                    type: string
+                    format: uuid
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: zx_session
+      description: HttpOnly + Secure + SameSite=Strict 的会话 cookie；由 `/auth/login` 下发。
+
+  parameters:
+    BookId:
+      name: bookId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ChapterId:
+      name: chapterId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    RevisionId:
+      name: revisionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PreviewId:
+      name: previewId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    CandidateId:
+      name: candidateId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    BackupId:
+      name: backupId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    DeviceId:
+      name: deviceId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 幂等键（UUID）。同一键重放返回首次结果；同一键携带不同载荷返回 409 IDEMPOTENCY_PAYLOAD_MISMATCH。
+      schema:
+        type: string
+        format: uuid
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      description: 与 `csrf_token` cookie 双提交一致的 CSRF token。
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 256
+    TimePointQuery:
+      name: at
+      in: query
+      description: 时点 JSON；省略时按章末处理（仅用于只读查询）。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/TimePoint' }
+
+  responses:
+    Unauthenticated:
+      description: 未认证或会话已失效
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Forbidden:
+      description: 已登录但无权访问该资源；跨书访问通常返回 404 而非 403
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    NotFound:
+      description: 资源不存在或按隐私约定不可见
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    ValidationError:
+      description: 字段或结构校验失败；不产生部分写入
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Conflict:
+      description: 版本冲突、预览过期或依赖变化；必须保留客户端修改并重新确认
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    VersionConflict:
+      description: 版本冲突；响应携带当前服务端版本
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/VersionConflictEnvelope' }
+    Unprocessable:
+      description: 业务规则无法满足（规则超表单能力、时间线无效、库存不足、未知前置等）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    RateLimited:
+      description: 触发限速；AI 请求不得后台自动重发
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 0
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    PayloadTooLarge:
+      description: 请求体或附件超过限制
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    WorkspaceSwitching:
+      description: 工作区切换或恢复期间暂时拒绝写入；本地已保存内容不受影响
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    DependencyFailed:
+      description: 依赖服务（AI / 邮件 / 对象存储）失败
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+  schemas:
+    ErrorCode:
+      type: string
+      description: 统一业务错误码（技术方案 §5.3）
+      enum:
+        - VALIDATION_ERROR
+        - UNAUTHENTICATED
+        - FORBIDDEN
+        - NOT_FOUND
+        - VERSION_CONFLICT
+        - PREVIEW_STALE
+        - STALE_INPUT
+        - INSUFFICIENT_STOCK
+        - UNKNOWN_PRECONDITION
+        - ATTACHMENT_LIMIT_EXCEEDED
+        - RULE_NOT_DETERMINISTIC
+        - INVALID_TIMELINE
+        - RULE_SCHEMA_VALIDATION_FAILED
+        - RATE_LIMITED
+        - DEPENDENCY_FAILED
+        - INTERNAL_ERROR
+        - IDEMPOTENCY_PAYLOAD_MISMATCH
+        - WORKSPACE_SWITCHING
+        - RETENTION_EXPIRED
+        - PAYLOAD_TOO_LARGE
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, requestId]
+          properties:
+            code: { $ref: '#/components/schemas/ErrorCode' }
+            message:
+              type: string
+              maxLength: 1000
+            requestId:
+              type: string
+              maxLength: 128
+            details:
+              type: array
+              items:
+                type: object
+                required: [path, reason]
+                properties:
+                  path:
+                    type: string
+                    description: 如 body.orderedChapterIds[2]
+                  reason:
+                    type: string
+            retryable:
+              type: boolean
+    VersionConflictEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/ErrorEnvelope'
+        - type: object
+          required: [error, conflict]
+          properties:
+            error:
+              type: object
+              required: [code, message, requestId]
+              properties:
+                code:
+                  enum: [VERSION_CONFLICT, PREVIEW_STALE, STALE_INPUT]
+                message:
+                  type: string
+                requestId:
+                  type: string
+            conflict:
+              type: object
+              required: [objectType, objectId, serverVersion]
+              properties:
+                objectType:
+                  type: string
+                objectId:
+                  type: string
+                  format: uuid
+                authorVersion:
+                  type: [integer, 'null']
+                  format: int64
+                  description: 客户端提交的 baseVersion
+                serverVersion:
+                  type: integer
+                  format: int64
+                serverContentHash:
+                  type: [string, 'null']
+                serverRevisionId:
+                  type: [string, 'null']
+                  format: uuid
+                diffSummary:
+                  type: [string, 'null']
+                  description: 便于作者判断的差异摘要，不含全文
+
+    Session:
+      type: object
+      required: [userId, displayName, csrfTokenHint, expiresAt, absoluteExpiresAt]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        csrfTokenHint:
+          type: string
+          description: 非完整 token，仅用于前端提示；完整值在 csrf_token cookie
+        expiresAt:
+          type: string
+          format: date-time
+          description: 滑动过期时间（7 天）
+        absoluteExpiresAt:
+          type: string
+          format: date-time
+          description: 绝对过期上限（30 天）
+    Device:
+      type: object
+      required: [deviceId, name, createdAt, lastSeenAt, current]
+      properties:
+        deviceId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type: string
+          format: date-time
+        current:
+          type: boolean
+          description: 是否为发起请求的当前设备
+        userAgent:
+          type: [string, 'null']
+
+    BookSummary:
+      type: object
+      required: [id, title, status, version, timelineRevision, chapterCount, wordCount, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description: |
+          { type: [string, 'null'] }
+        coverAttachmentId:
+          type: [string, 'null']
+          format: uuid
+        status:
+          enum: [active, archived]
+        version:
+          type: integer
+          format: int64
+        timelineRevision:
+          type: integer
+          format: int64
+        chapterCount:
+          type: integer
+          minimum: 0
+        wordCount:
+          type: integer
+          minimum: 0
+        updatedAt:
+          type: string
+          format: date-time
+    Book:
+      allOf:
+        - $ref: '#/components/schemas/BookSummary'
+        - type: object
+          required: [dataSchemaVersion, createdAt, activeWorkspaceId]
+          properties:
+            dataSchemaVersion:
+              type: integer
+              minimum: 1
+            createdAt:
+              type: string
+              format: date-time
+            activeWorkspaceId:
+              type: string
+              format: uuid
+    BookCreate:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description: |
+          { type: string, maxLength: 5000 }
+        coverAttachmentId:
+          type: [string, 'null']
+          format: uuid
+
+    ChapterSummary:
+      type: object
+      required: [id, bookId, title, positionKey, version, wordCount, deleted]
+      properties:
+        id:
+          type: string
+          format: uuid
+        bookId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        positionKey:
+          type: string
+          description: 书内唯一排序键
+        version:
+          type: integer
+          format: int64
+        documentVersion:
+          type: [integer, 'null']
+          format: int64
+        wordCount:
+          type: integer
+          minimum: 0
+        deleted:
+          type: boolean
+        updatedAt:
+          type: string
+          format: date-time
+    Chapter:
+      allOf:
+        - $ref: '#/components/schemas/ChapterSummary'
+        - type: object
+          required: [document]
+          properties:
+            document:
+              type: object
+              required: [documentId, version, canonicalDoc]
+              properties:
+                documentId:
+                  type: string
+                  format: uuid
+                version:
+                  type: integer
+                  format: int64
+                canonicalDoc: { $ref: '#/components/schemas/CanonicalDocument' }
+            outlineLinks:
+              type: array
+              items:
+                type: string
+                format: uuid
+    CanonicalDocument:
+      type: object
+      description: |
+        与编辑器解耦的 canonical 文档格式（版本化）。技术方案要求编辑器私有 JSON 只存在于前后端映射层，
+        服务端与备份只存储 canonical 形式。
+      required: [format, formatVersion, blocks]
+      properties:
+        format:
+          const: zx-canonical
+        formatVersion:
+          type: integer
+          minimum: 1
+        plainText:
+          type: string
+          description: 供检索与字数统计的纯文本，可选（服务端可自行重算）
+        blocks:
+          type: array
+          items: { $ref: '#/components/schemas/CanonicalBlock' }
+    CanonicalBlock:
+      type: object
+      required: [type, text]
+      properties:
+        type:
+          enum: [paragraph, heading, quote, code, list_item, horizontal_rule]
+        level:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 6
+          description: heading 级别
+        text:
+          type: string
+        marks:
+          type: array
+          items:
+            enum: [strong, em, strike, code]
+    DocumentRevision:
+      type: object
+      required: [id, documentId, chapterId, createdAt, pinned, byteSize]
+      properties:
+        id:
+          type: string
+          format: uuid
+        documentId:
+          type: string
+          format: uuid
+        chapterId:
+          type: string
+          format: uuid
+        parentRevisionId:
+          type: [string, 'null']
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        pinned:
+          type: boolean
+        byteSize:
+          type: integer
+          minimum: 0
+        contentHash:
+          type: string
+        purgeAfter:
+          type: [string, 'null']
+          format: date-time
+          description: 未被 pin 时的清理时间
+        saveReason:
+          enum: [autosave, manual, switch, restore]
+    DocumentRevisionDetail:
+      allOf:
+        - $ref: '#/components/schemas/DocumentRevision'
+        - type: object
+          required: [canonicalDoc]
+          properties:
+            canonicalDoc: { $ref: '#/components/schemas/CanonicalDocument' }
+    RecycleEntry:
+      type: object
+      required: [id, bookId, entityType, deletedAt, purgeAt, restorable]
+      properties:
+        id:
+          type: string
+          format: uuid
+        bookId:
+          type: string
+          format: uuid
+        entityType:
+          enum: [chapter, outlineNode]
+        entityId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        deletedAt:
+          type: string
+          format: date-time
+        purgeAt:
+          type: string
+          format: date-time
+        restorable:
+          type: boolean
+        impactSummary:
+          type: object
+          properties:
+            eventsToReactivate:
+              type: integer
+              minimum: 0
+            foreshadowRefs:
+              type: integer
+              minimum: 0
+            conflicts:
+              type: array
+              items:
+                type: string
+    OutlineNode:
+      type: object
+      required: [id, bookId, type, title, status, version, children]
+      properties:
+        id:
+          type: string
+          format: uuid
+        bookId:
+          type: string
+          format: uuid
+        type:
+          enum: [overview, arc, volume, detail]
+        title:
+          type: string
+        content:
+          type: [string, 'null']
+        status:
+          enum: [planned, in_progress, done, dropped]
+        pacingTags:
+          type: array
+          items:
+            type: string
+        chapterId:
+          type: [string, 'null']
+          format: uuid
+        version:
+          type: integer
+          format: int64
+        children:
+          type: array
+          items: { $ref: '#/components/schemas/OutlineNode' }
+
+    EntitySummary:
+      type: object
+      required: [id, bookId, category, name, version, state]
+      properties:
+        id:
+          type: string
+          format: uuid
+        bookId:
+          type: string
+          format: uuid
+        category:
+          type: string
+          description: 如 人物/地点/势力/法宝；作者可自定义分类
+        name:
+          type: string
+          maxLength: 200
+        aliases:
+          type: array
+          items:
+            type: string
+        state:
+          enum: [active, retired, unknown]
+        version:
+          type: integer
+          format: int64
+    Entity:
+      allOf:
+        - $ref: '#/components/schemas/EntitySummary'
+        - type: object
+          required: [properties, viewpoint]
+          properties:
+            description: |
+              { type: [string, 'null'], maxLength: 20000 }
+            viewpoint:
+              enum: [truth, disguised, character_known, reader_known, future]
+            properties:
+              type: array
+              items: { $ref: '#/components/schemas/EntityProperty' }
+            sourceReferences:
+              type: array
+              items: { $ref: '#/components/schemas/SourceReference' }
+    EntityWrite:
+      type: object
+      additionalProperties: false
+      required: [category, name]
+      properties:
+        category:
+          type: string
+          minLength: 1
+          maxLength: 64
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        aliases:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+        description: |
+          { type: [string, 'null'], maxLength: 20000 }
+        state:
+          enum: [active, retired, unknown]
+          default: active
+        properties:
+          type: array
+          items: { $ref: '#/components/schemas/EntityProperty' }
+    EntityProperty:
+      type: object
+      required: [key, valueType, viewpoint]
+      properties:
+        key:
+          type: string
+          minLength: 1
+          maxLength: 64
+        valueType:
+          enum: [text, number, quantity, boolean, enum]
+        value:
+          oneOf:
+            - type: string
+            - type: number
+            - type: boolean
+        unit:
+          type: [string, 'null']
+          description: quantity 必填
+        viewpoint:
+          enum: [truth, disguised, character_known, reader_known, future]
+        knownByEntityIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        sourceReferenceId:
+          type: [string, 'null']
+          format: uuid
+    EntityRelation:
+      type: object
+      required: [id, bookId, fromEntityId, toEntityId, relationType, direction, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        bookId:
+          type: string
+          format: uuid
+        fromEntityId:
+          type: string
+          format: uuid
+        toEntityId:
+          type: string
+          format: uuid
+        relationType:
+          type: string
+        direction:
+          enum: [directed, undirected]
+        description: |
+          { type: [string, 'null'] }
+        sourceReferenceId:
+          type: [string, 'null']
+          format: uuid
+        validFrom: { $ref: '#/components/schemas/TimePoint' }
+        validUntil: { $ref: '#/components/schemas/TimePoint' }
+        version:
+          type: integer
+          format: int64
+    SourceReference:
+      type: object
+      required: [id, sourceType, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        sourceType:
+          enum: [chapterText, outline, manualNote]
+        chapterId:
+          type: [string, 'null']
+          format: uuid
+        snippet:
+          type: [string, 'null']
+          description: 引用片段摘要，不存全文副本
+        contentHash:
+          type: [string, 'null']
+          description: 来源内容变化时用于标记 stale
+        status:
+          enum: [valid, stale, deleted]
+        updatedAt:
+          type: string
+          format: date-time
+
+    TimePoint:
+      type: object
+      description: |
+        稳定时点标识。章初 = START（所有事件之前）；事件后 = AFTER_EVENT 且必须带 eventId；
+        章末 = END（该章全部事件之后）。无事件的章初与章末相同。
+      required: [chapterId, boundary]
+      properties:
+        chapterId:
+          type: string
+          format: uuid
+        boundary:
+          enum: [START, AFTER_EVENT, END]
+        eventId:
+          type: [string, 'null']
+          format: uuid
+          description: boundary=AFTER_EVENT 时必填
+    EventChange:
+      type: object
+      required: [targetType, targetId, action]
+      description: |
+        action 限定为 set / increase / decrease / relate / unrelate / transferOut / transferIn。
+        transferOut 与 transferIn 必须在同一事件的 changes 中成对出现。
+      properties:
+        targetType:
+          enum: [entityProperty, relation, holding, location]
+        targetId:
+          type: string
+          format: uuid
+        action:
+          enum: [set, increase, decrease, relate, unrelate, transferOut, transferIn]
+        propertyKey:
+          type: [string, 'null']
+        value:
+          description: 数值、文本或布尔；quantity 必须带单位
+        unit:
+          type: [string, 'null']
+        counterpartEntityId:
+          type: [string, 'null']
+          format: uuid
+          description: 转移的另一方
+    TimelineEvent:
+      type: object
+      required: [id, bookId, chapterId, sequenceInChapter, description, isActive, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        bookId:
+          type: string
+          format: uuid
+        chapterId:
+          type: string
+          format: uuid
+        sequenceInChapter:
+          type: integer
+          format: int64
+          minimum: 1
+        description: |
+          { type: string }
+        sourceReferenceId:
+          type: [string, 'null']
+          format: uuid
+        isActive:
+          type: boolean
+        changes:
+          type: array
+          items: { $ref: '#/components/schemas/EventChange' }
+        version:
+          type: integer
+          format: int64
+    SubjectState:
+      type: object
+      required: [subjectId, subjectType, attributes]
+      properties:
+        subjectId:
+          type: string
+          format: uuid
+        subjectType:
+          enum: [entity, holder, location]
+        attributes:
+          type: array
+          items:
+            type: object
+            required: [key, value]
+            properties:
+              key:
+                type: string
+              value:
+                description: 实际值或 null（未知）
+              unit:
+                type: [string, 'null']
+              eventId:
+                type: [string, 'null']
+                format: uuid
+                description: 值来源事件
+              known:
+                type: boolean
+                default: true
+    UnknownItem:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          enum: [UNKNOWN_PRECONDITION, MISSING_UNIT, STALE_REFERENCE, MISSING_RULE]
+        message:
+          type: string
+        objectType:
+          type: [string, 'null']
+        objectId:
+          type: [string, 'null']
+          format: uuid
+    InventoryHolding:
+      type: object
+      required: [holderId, itemId, quantity, unit]
+      properties:
+        holderId:
+          type: string
+          format: uuid
+        itemId:
+          type: string
+          format: uuid
+        quantity:
+          type: number
+        unit:
+          type: string
+        sourceEventIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+
+    Preview:
+      type: object
+      required: [previewId, status, baseTimelineRevision, fingerprint, changes, issues]
+      properties:
+        previewId:
+          type: string
+          format: uuid
+        status:
+          enum: [READY, BLOCKED, PENDING, FAILED, STALE]
+        baseTimelineRevision:
+          type: integer
+          format: int64
+        fingerprint:
+          type: string
+          description: 确认时必须回传，服务端据此校验预览未被篡改或过期
+        expiresAt:
+          type: [string, 'null']
+          format: date-time
+        changes:
+          type: array
+          items:
+            type: object
+            required: [kind, objectType, objectId]
+            properties:
+              kind:
+                enum: [reorder, stateChange, relationChange, holdingChange, delete, reactivateEvents]
+              objectType:
+                type: string
+              objectId:
+                type: string
+                format: uuid
+              before:
+                description: 变更前摘要
+              after:
+                description: 变更后摘要
+        issues:
+          type: array
+          items:
+            type: object
+            required: [severity, code, message]
+            properties:
+              severity:
+                enum: [warning, blocking]
+              code: { $ref: '#/components/schemas/ErrorCode' }
+              message:
+                type: string
+              chapterId:
+                type: [string, 'null']
+                format: uuid
+              eventId:
+                type: [string, 'null']
+                format: uuid
+    SyncChange:
+      type: object
+      required: [objectType, objectId, changeType, version]
+      properties:
+        objectType:
+          enum: [book, chapter, document, outlineNode, entity, entityProperty, relation, event, rule, foreshadow]
+        objectId:
+          type: string
+          format: uuid
+        changeType:
+          enum: [upsert, delete]
+        version:
+          type: integer
+          format: int64
+        payload:
+          description: canonical 对象（与对应读接口一致）
+        serverTime:
+          type: string
+          format: date-time
+    SyncOperation:
+      type: object
+      required: [mutationId, objectType, objectId, operation, baseVersion]
+      properties:
+        mutationId:
+          type: string
+          format: uuid
+        objectType:
+          enum: [chapter, document, outlineNode, entity, entityProperty, relation, event]
+        objectId:
+          type: string
+          format: uuid
+        operation:
+          enum: [create, update, delete]
+        baseVersion:
+          type: [integer, 'null']
+          format: int64
+        payload:
+          description: 操作载荷，与对应写接口的请求体一致
+        localSequence:
+          type: integer
+          description: 本地排序，用于保持依赖顺序
+    SyncPushReceipt:
+      type: object
+      required: [applied, conflicted, retryable, rejected, nextCursor]
+      properties:
+        applied:
+          type: array
+          items:
+            type: object
+            required: [mutationId, objectId, version]
+            properties:
+              mutationId:
+                type: string
+                format: uuid
+              objectId:
+                type: string
+                format: uuid
+              version:
+                type: integer
+                format: int64
+        conflicted:
+          type: array
+          items:
+            type: object
+            required: [mutationId, objectId, conflictKind]
+            properties:
+              mutationId:
+                type: string
+                format: uuid
+              objectId:
+                type: string
+                format: uuid
+              conflictKind:
+                enum: [text, deleteVsModify, orderingVsEvents, inventoryConstraint]
+              serverVersion:
+                type: integer
+                format: int64
+              conflictId:
+                type: string
+                format: uuid
+                description: 冲突副本标识，供后续人工解决
+        retryable:
+          type: array
+          items:
+            type: object
+            required: [mutationId, reason]
+            properties:
+              mutationId:
+                type: string
+                format: uuid
+              reason:
+                type: string
+        rejected:
+          type: array
+          items:
+            type: object
+            required: [mutationId, code, message]
+            properties:
+              mutationId:
+                type: string
+                format: uuid
+              code: { $ref: '#/components/schemas/ErrorCode' }
+              message:
+                type: string
+        nextCursor:
+          type: string
+          maxLength: 512
+    OfflineManifest:
+      type: object
+      required: [bookId, manifestVersion, timelineRevision, items, omissions]
+      properties:
+        bookId:
+          type: string
+          format: uuid
+        manifestVersion:
+          type: string
+          description: 清单完整性版本，变化时需重新下载差异
+        timelineRevision:
+          type: integer
+          format: int64
+        generatedAt:
+          type: string
+          format: date-time
+        totalBytes:
+          type: integer
+          minimum: 0
+        items:
+          type: array
+          items:
+            type: object
+            required: [kind, objectId, version, sizeBytes, checksum]
+            properties:
+              kind:
+                enum: [chapter, document, outline, entity, event, holding, rule, foreshadow, attachment]
+              objectId:
+                type: string
+                format: uuid
+              version:
+                type: integer
+                format: int64
+              sizeBytes:
+                type: integer
+                minimum: 0
+              checksum:
+                type: string
+                description: SHA-256
+              downloadPath:
+                type: string
+                description: 受控下载路径，仍需登录授权
+        omissions:
+          type: array
+          description: 无法离线提供的内容必须列出，不能显示为完整
+          items:
+            type: object
+            required: [kind, reason]
+            properties:
+              kind:
+                type: string
+              reason:
+                type: string
+
+    RuleSummary:
+      type: object
+      required: [id, bookId, kind, name, revision, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        bookId:
+          type: string
+          format: uuid
+        kind:
+          enum: [recipe, battle]
+        name:
+          type: string
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+        status:
+          enum: [draft, active, retired]
+        updatedAt:
+          type: string
+          format: date-time
+    RuleDefinition:
+      allOf:
+        - $ref: '#/components/schemas/RuleSummary'
+        - type: object
+          required: [revisionId, inputs, outputs, conditions]
+          properties:
+            revisionId:
+              type: string
+              format: uuid
+            description: |
+              { type: [string, 'null'], maxLength: 5000 }
+            inputs:
+              type: array
+              items: { $ref: '#/components/schemas/RuleItem' }
+            outputs:
+              type: array
+              items: { $ref: '#/components/schemas/RuleItem' }
+            conditions:
+              type: array
+              items: { $ref: '#/components/schemas/RuleCondition' }
+            unitConversions:
+              type: array
+              description: 单位换算表属于规则版本的一部分
+              items:
+                type: object
+                required: [fromUnit, toUnit, factor]
+                properties:
+                  fromUnit:
+                    type: string
+                  toUnit:
+                    type: string
+                  factor:
+                    type: number
+                    exclusiveMinimum: 0
+    RuleDefinitionWrite:
+      type: object
+      additionalProperties: false
+      required: [kind, name, inputs, outputs, conditions]
+      properties:
+        kind:
+          enum: [recipe, battle]
+        name:
+          type: string
+          minLength: 1
+          maxLength: 150
+        description: |
+          { type: [string, 'null'], maxLength: 5000 }
+        inputs:
+          type: array
+          items: { $ref: '#/components/schemas/RuleItem' }
+        outputs:
+          type: array
+          items: { $ref: '#/components/schemas/RuleItem' }
+        conditions:
+          type: array
+          items: { $ref: '#/components/schemas/RuleCondition' }
+        unitConversions:
+          type: array
+          items:
+            type: object
+            required: [fromUnit, toUnit, factor]
+            properties:
+              fromUnit:
+                type: string
+              toUnit:
+                type: string
+              factor:
+                type: number
+                exclusiveMinimum: 0
+        priority:
+          type: integer
+          description: 同一材料多配方时的选择优先级
+    RuleItem:
+      type: object
+      required: [itemId, quantity, unit]
+      properties:
+        itemId:
+          type: string
+          format: uuid
+        quantity:
+          type: number
+          exclusiveMinimum: 0
+        unit:
+          type: string
+        optional:
+          type: boolean
+          default: false
+    RuleCondition:
+      type: object
+      description: |
+        有限比较：operator 仅限 == != > >= < <= between in exists；
+        数值字段允许若干加权项求和后再比较（terms），不允许自由嵌套表达式树。
+      required: [operator, left]
+      properties:
+        operator:
+          enum: ['==', '!=', '>', '>=', '<', '<=', between, in, exists]
+        left:
+          type: object
+          required: [ref]
+          properties:
+            ref:
+              type: string
+              description: 字段引用，如 spirit_power、environment.qi_density
+            unit:
+              type: [string, 'null']
+            terms:
+              type: array
+              description: 加权求和项，仅数值字段允许
+              items:
+                type: object
+                required: [ref, weight]
+                properties:
+                  ref:
+                    type: string
+                  weight:
+                    type: number
+        right:
+          description: "比较目标：数值、字符串、枚举数组（in）或区间 [min, max]（between）；exists 省略"
+        required:
+          type: boolean
+          description: exists 时的期望存在性
+    Simulation:
+      type: object
+      required: [simulationId, kind, timePoint, ruleRevisions, inputDigest, result, missing, expiresAt]
+      properties:
+        simulationId:
+          type: string
+          format: uuid
+        kind:
+          enum: [recipe, battle]
+        timePoint: { $ref: '#/components/schemas/TimePoint' }
+        ruleRevisions:
+          type: array
+          items:
+            type: string
+            format: uuid
+        inputDigest:
+          type: string
+          description: 规范化输入摘要；相同摘要 + 规则版本 + 种子应得到相同结果
+        seed:
+          type: [integer, 'null']
+          format: int64
+        result:
+          type: object
+          properties:
+            consumed:
+              type: array
+              items: { $ref: '#/components/schemas/RuleItem' }
+            produced:
+              type: array
+              items: { $ref: '#/components/schemas/RuleItem' }
+            evaluation:
+              type: object
+              description: 战斗推演的逐条件结论与加权分值
+              additionalProperties: true
+            explanation:
+              type: array
+              items:
+                type: string
+        missing:
+          type: array
+          items: { $ref: '#/components/schemas/UnknownItem' }
+        expiresAt:
+          type: string
+          format: date-time
+          description: 超时后入账必须重新推演
+    AiTaskCreate:
+      type: object
+      additionalProperties: false
+      required: [bookId, taskKind]
+      properties:
+        bookId:
+          type: string
+          format: uuid
+        taskKind:
+          enum: [draft, polish, naming, strategy, extract_settings, extract_events, logic_check]
+        goal:
+          type: string
+          maxLength: 2000
+          description: 作者输入的任务文字，也属于发送内容
+        style:
+          type: string
+          maxLength: 200
+          description: 如“暴躁编辑”等作者可选的检查风格
+        timePoint: { $ref: '#/components/schemas/TimePoint' }
+        viewpoint:
+          enum: [author, reader, character]
+          default: author
+        characterId:
+          type: [string, 'null']
+          format: uuid
+          description: viewpoint=character 时必填
+        relax:
+          type: object
+          description: 作者显式放宽范围；未填写则只用当前时点及以前、适合当前视角的资料
+          properties:
+            allowFuture:
+              type: boolean
+              default: false
+            extraEntityIds:
+              type: array
+              items:
+                type: string
+                format: uuid
+            extraChapterIds:
+              type: array
+              items:
+                type: string
+                format: uuid
+        model:
+          type: string
+          maxLength: 128
+          description: 不填则用工作区默认模型
+    AiTask:
+      type: object
+      required: [taskId, status, taskKind, context, candidates, usage]
+      properties:
+        taskId:
+          type: string
+          format: uuid
+        bookId:
+          type: string
+          format: uuid
+        status:
+          enum: [draft, awaiting_confirmation, running, succeeded, failed, cancelled]
+        taskKind:
+          type: string
+        context:
+          type: object
+          required: [policyId, timePoint, viewpoint, sources, spoilerWarnings]
+          properties:
+            policyId:
+              type: string
+              format: uuid
+            timePoint: { $ref: '#/components/schemas/TimePoint' }
+            viewpoint:
+              type: string
+            relaxed:
+              type: boolean
+            sources:
+              type: array
+              items:
+                type: object
+                required: [sourceId, sourceType, title, version]
+                properties:
+                  sourceId:
+                    type: string
+                    format: uuid
+                  sourceType:
+                    enum: [chapterText, outline, entity, event, rule]
+                  title:
+                    type: string
+                  chapterId:
+                    type: [string, 'null']
+                    format: uuid
+                  version:
+                    type: integer
+                    format: int64
+            spoilerWarnings:
+              type: array
+              items:
+                type: string
+        candidates:
+          type: array
+          items: { $ref: '#/components/schemas/AiCandidate' }
+        usage:
+          type: object
+          required: [model, costStatus]
+          properties:
+            model:
+              type: [string, 'null']
+            promptTokens:
+              type: [integer, 'null']
+            completionTokens:
+              type: [integer, 'null']
+            costStatus:
+              enum: [actual, estimated, unknown]
+            cost:
+              type: [number, 'null']
+            currency:
+              type: [string, 'null']
+        error:
+          type: object
+          properties:
+            code:
+              type: [string, 'null']
+            message:
+              type: [string, 'null']
+    AiCandidate:
+      type: object
+      required: [candidateId, kind, items, status, targetVersions]
+      properties:
+        candidateId:
+          type: string
+          format: uuid
+        kind:
+          enum: [text, entity, entityProperty, event, outline, logicIssue]
+        status:
+          enum: [pending, partially_accepted, accepted, discarded, stale]
+        targetLocation:
+          type: string
+          description: 目标章节/设定位置的可读描述
+        targetVersions:
+          type: array
+          items: { $ref: '#/components/schemas/TargetVersion' }
+        items:
+          type: array
+          items:
+            type: object
+            required: [itemId, summary]
+            properties:
+              itemId:
+                type: string
+              description: |
+                { type: string }
+              payload:
+                description: 具体候选内容，接受时写入
+              diff:
+                type: [string, 'null']
+                description: 与现有内容的差异
+              sourceIds:
+                type: array
+                items:
+                  type: string
+                  format: uuid
+    TargetVersion:
+      type: object
+      required: [targetType, targetId, version]
+      properties:
+        targetType:
+          enum: [document, entity, entityProperty, event, outlineNode, relation]
+        targetId:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+
+    SearchHit:
+      type: object
+      required: [type, bookId, bookTitle, title, snippet, sourceId, sourceVersion]
+      properties:
+        type:
+          enum: [text, outline, entity, event]
+        bookId:
+          type: string
+          format: uuid
+        bookTitle:
+          type: string
+        chapterId:
+          type: [string, 'null']
+          format: uuid
+        title:
+          type: string
+        snippet:
+          type: string
+          description: 命中片段；渲染时需转义，不作为正式内容来源
+        sourceId:
+          type: string
+          format: uuid
+        sourceVersion:
+          type: integer
+          format: int64
+        score:
+          type: number
+    BookStats:
+      type: object
+      required: [bookId, wordCount, chapterCount, coverage, computedAt, caliber]
+      properties:
+        bookId:
+          type: string
+          format: uuid
+        wordCount:
+          type: integer
+          minimum: 0
+        chapterCount:
+          type: integer
+          minimum: 0
+        computedAt:
+          type: string
+          format: date-time
+        caliber:
+          type: string
+          description: 统计口径说明
+        coverage:
+          type: object
+          required: [range, includesUnsynced]
+          properties:
+            range:
+              type: string
+              description: 如“全书”“最近 30 天”
+            includesUnsynced:
+              type: boolean
+            note:
+              type: string
+        activity:
+          type: array
+          items:
+            type: object
+            required: [date, wordsWritten]
+            properties:
+              date:
+                type: string
+                format: date
+              wordsWritten:
+                type: integer
+        pacing:
+          type: array
+          items:
+            type: object
+            required: [chapterId, tag]
+            properties:
+              chapterId:
+                type: string
+                format: uuid
+              tag:
+                type: string
+        foreshadowSummary:
+          type: object
+          properties:
+            pending:
+              type: integer
+            resolved:
+              type: integer
+            abandoned:
+              type: integer
+            overdue:
+              type: integer
+
+    ImportPreview:
+      type: object
+      required: [previewId, fingerprint, target, detectedFormat, estimatedWordCount, lossItems, conflicts]
+      properties:
+        previewId:
+          type: string
+          format: uuid
+        fingerprint:
+          type: string
+        target:
+          type: object
+          required: [mode]
+          properties:
+            mode:
+              enum: [newChapter, replace]
+            chapterId:
+              type: [string, 'null']
+              format: uuid
+            afterChapterId:
+              type: [string, 'null']
+              format: uuid
+        detectedFormat:
+          type: string
+        estimatedWordCount:
+          type: integer
+          minimum: 0
+        lossItems:
+          type: array
+          description: 无法完整保留的格式（表格、脚注、内联样式等）
+          items:
+            type: object
+            required: [kind, count, description]
+            properties:
+              kind:
+                type: string
+              count:
+                type: integer
+                minimum: 0
+              description: |
+                { type: string }
+        conflicts:
+          type: array
+          items:
+            type: string
+
+    BackupJob:
+      type: object
+      required: [backupId, status, createdAt, retentionDays, package]
+      properties:
+        backupId:
+          type: string
+          format: uuid
+        status:
+          enum: [pending, generating, ready, failed]
+        createdAt:
+          type: string
+          format: date-time
+        snapshotAt:
+          type: [string, 'null']
+          format: date-time
+        retentionDays:
+          type: integer
+          minimum: 1
+          maximum: 30
+        expiresAt:
+          type: [string, 'null']
+          format: date-time
+        bookCount:
+          type: [integer, 'null']
+        includesUnsyncedDevices:
+          type: boolean
+          description: 固定为 false；其他离线设备的修改无法纳入
+        package:
+          type: object
+          required: [generated, downloadable]
+          properties:
+            generated:
+              type: boolean
+            downloadable:
+              type: boolean
+            sizeBytes:
+              type: [integer, 'null']
+            checksum:
+              type: [string, 'null']
+            downloadPath:
+              type: [string, 'null']
+        email:
+          type: object
+          required: [requested, status]
+          properties:
+            requested:
+              type: boolean
+            status:
+              enum: [not_requested, queued, accepted_by_provider, failed]
+            failureReason:
+              type: [string, 'null']
+            attemptedAt:
+              type: [string, 'null']
+              format: date-time
+        error:
+          type: object
+          properties:
+            code:
+              type: [string, 'null']
+            message:
+              type: [string, 'null']
+    RestoreJob:
+      type: object
+      required: [restoreId, status, verification]
+      properties:
+        restoreId:
+          type: string
+          format: uuid
+        status:
+          enum: [verifying, importing, ready, failed]
+        sourceBackupAt:
+          type: [string, 'null']
+          format: date-time
+        verification:
+          type: object
+          required: [formatValid, integrityValid, passphraseValid, schemaCompatible]
+          properties:
+            formatValid:
+              type: boolean
+            integrityValid:
+              type: boolean
+            passphraseValid:
+              type: boolean
+            schemaCompatible:
+              type: boolean
+            backupSchemaVersion:
+              type: [integer, 'null']
+            booksIncluded:
+              type: array
+              items:
+                type: object
+            reconfigurationRequired:
+              type: array
+              description: 恢复后需重新配置的密钥/连接（不含凭据本身）
+              items:
+                type: string
+        workspaceCopyId:
+          type: [string, 'null']
+          format: uuid
+        checks:
+          type: array
+          items:
+            type: object
+            required: [name, passed]
+            properties:
+              name:
+                type: string
+              passed:
+                type: boolean
+              detail:
+                type: [string, 'null']
+        error:
+          type: object
+          properties:
+            code:
+              type: [string, 'null']
+            message:
+              type: [string, 'null']

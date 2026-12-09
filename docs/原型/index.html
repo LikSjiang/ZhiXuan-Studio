@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>知玄创作工作台 · 高保真原型</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <button class="icon-btn ghost mobile-only" onclick="toggleRail()" aria-label="打开目录">☰</button>
+  <div class="brand">
+    <span class="brand-mark">知玄</span>
+    <span class="brand-sub">创作工作台 · 原型</span>
+  </div>
+
+  <label class="book-switch" title="切换书籍">
+    <span style="color:var(--ink-3);font-size:12px">书</span>
+    <select id="bookSelect" onchange="switchBook(this.value)"></select>
+  </label>
+
+  <span class="topbar-spacer"></span>
+
+  <button class="sync-pill" id="syncPill" onclick="openSync()" title="查看同步与冲突">
+    <span class="dot"></span><span id="syncText">已同步</span>
+  </button>
+
+  <button class="icon-btn" onclick="openSearch()" title="搜索（Ctrl+K）"><span class="bar-hide">⌕&nbsp;</span>搜索</button>
+  <button class="icon-btn top-extra" onclick="openBackup()" title="完整工作区加密备份">备份</button>
+  <button class="icon-btn ghost top-extra" onclick="openDemo()" title="演示开关">演示</button>
+  <button class="icon-btn ghost" onclick="openDevices()" title="账户与设备">⚙</button>
+  <div class="avatar" title="作者">知</div>
+</header>
+
+<div class="layout">
+  <nav class="rail" id="rail">
+    <div class="rail-head"><span>作品结构</span><span id="bookWordCount"></span></div>
+    <div class="rail-nav" id="railNav"></div>
+    <div class="rail-scroll" id="chapterTree"></div>
+    <div class="rail-foot" id="railFoot"></div>
+  </nav>
+
+  <main class="main" id="main">
+    <section class="workspace active" data-view="editor" id="viewEditor">
+      <div class="editor-bar">
+        <button class="icon-btn ghost mobile-only" onclick="toggleOutlinePane()">细纲</button>
+        <div class="seg">
+          <button class="on" onclick="setMode(this,'write')">写作</button>
+          <button onclick="setMode(this,'read')">只读</button>
+        </div>
+        <div class="divider"></div>
+        <button class="icon-btn ghost" onclick="openTimeCard()">时点卡片</button>
+        <button class="icon-btn ghost" onclick="openAiTask()">AI 辅助</button>
+        <button class="icon-btn ghost bar-hide" onclick="openRiskList()">风险提示</button>
+        <div class="divider"></div>
+        <span class="save-state" id="saveState"><span class="dot"></span>已保存到本机</span>
+        <span class="topbar-spacer"></span>
+        <button class="icon-btn ghost bar-hide" onclick="openRevisions()">历史版本</button>
+      </div>
+      <div class="editor-split" id="editorSplit">
+        <div class="doc-wrap">
+          <article class="doc">
+            <h1 class="doc-title" id="docTitle" contenteditable="true" oninput="markDirty()">第三章　玄桥试剑</h1>
+            <div class="doc-meta" id="docMeta"></div>
+            <div class="doc-body" id="docBody" contenteditable="true" oninput="markDirty()"></div>
+          </article>
+        </div>
+        <aside class="outline-pane" id="outlinePane">
+          <div class="outline-pane-head"><span>章 · 细纲</span><button class="icon-btn ghost" onclick="openOutlineBoard()">看板 ↗</button></div>
+          <div class="outline-pane-body" id="outlineBody"></div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="workspace" data-view="timeline" id="viewTimeline"></section>
+    <section class="workspace" data-view="knowledge" id="viewKnowledge"></section>
+    <section class="workspace" data-view="rules" id="viewRules"></section>
+    <section class="workspace" data-view="search" id="viewSearch"></section>
+    <section class="workspace" data-view="stats" id="viewStats"></section>
+    <section class="workspace" data-view="data" id="viewData"></section>
+  </main>
+
+  <aside class="aside">
+    <div class="aside-tabs" id="asideTabs"></div>
+    <div class="aside-body" id="asideBody"></div>
+  </aside>
+</div>
+
+<div class="toast-wrap" id="toasts"></div>
+<div class="overlay" id="overlay" onclick="if(event.target===this)closeModal()">
+  <div class="modal" id="modal">
+    <div class="modal-head"><h3 id="modalTitle"></h3><span class="spacer"></span><button class="icon-btn ghost" onclick="closeModal()">✕</button></div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<script src="assets/app.js"></script>
+</body>
+</html>
