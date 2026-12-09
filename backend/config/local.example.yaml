@@ -1,0 +1,10 @@
+# 本地配置示例：复制为 backend/config/local.yaml 后填写（local.yaml 已加入 .gitignore）
+spring:
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:5432/zhixuan
+    username: zhixuan
+    password: zhixuan
+studio:
+  auth:
+    # 首次启动时用于初始化唯一作者账号；之后请用 CLI 改口令，不要长期保留明文
+    seed-password: change-me-please

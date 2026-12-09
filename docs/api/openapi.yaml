@@ -4,7 +4,6 @@ info:
   version: 1.0.0-draft
   description: |
     知玄创作工作台（私有、自托管、单作者、多书籍）的 API 契约草案。
-
     约定：
     - 所有路径均位于 `/api/v1` 前缀下；`servers[0].url` 已包含该前缀。
     - 登录采用 HttpOnly + Secure + SameSite=Strict 的会话 cookie（技术方案 §3.10）。
@@ -15,14 +14,14 @@ info:
     - 版本冲突一律返回 `409` 并保留双方内容，绝不静默覆盖；错误统一使用 `ErrorEnvelope`。
     - 本文件是评审草案，不代表任何接口已经发布。
   license:
-    name: Private (see repository LICENSE)
+    name: Proprietary
+    identifier: LicenseRef-Private
 servers:
   - url: https://{host}/api/v1
     description: 自托管实例（HTTPS 由反向代理终止）
     variables:
       host:
         default: zhi-xuan.local
-        description: 作者自托管的域名
 tags:
   - name: auth
     description: 登录、会话与设备撤销
@@ -95,7 +94,20 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '400': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/RateLimited' }
-
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: 退出登录
+      description: 删除当前服务端会话并清除 `zx_session`、`csrf_token` cookie；幂等，重复调用同样返回 204。
+      security: []
+      responses:
+        '204':
+          description: 已退出，响应以 Max-Age=0 清除会话与 CSRF cookie
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
   /auth/session:
     get:
       tags: [auth]
@@ -108,7 +120,6 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Session' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
-
   /auth/devices:
     get:
       tags: [auth]
@@ -127,7 +138,6 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/Device' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
-
   /auth/devices/{deviceId}:
     delete:
       tags: [auth]
@@ -140,9 +150,8 @@ paths:
       responses:
         '204': { description: 已撤销 }
         '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
+        '403': { $ref: '#/components/responses/CsrfRejected' }
         '404': { $ref: '#/components/responses/NotFound' }
-
   /books:
     get:
       tags: [books]
@@ -203,7 +212,6 @@ paths:
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '409': { $ref: '#/components/responses/Conflict' }
-
   /books/{bookId}:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -260,7 +268,6 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/VersionConflict' }
-
   /books/{bookId}/chapters:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -391,7 +398,6 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/VersionConflict' }
-
   /books/{bookId}/chapters/{chapterId}/saves:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -459,7 +465,6 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/VersionConflictEnvelope' }
         '423': { $ref: '#/components/responses/WorkspaceSwitching' }
-
   /books/{bookId}/chapters/{chapterId}/revisions:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -500,7 +505,6 @@ paths:
                     type: [string, 'null']
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
-
   /books/{bookId}/chapters/{chapterId}/revisions/{revisionId}:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -549,7 +553,6 @@ paths:
               schema: { $ref: '#/components/schemas/DocumentRevision' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
-
   /books/{bookId}/chapters/{chapterId}/revisions/{revisionId}/restore:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -646,7 +649,6 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/VersionConflict' }
-
   /books/{bookId}/chapter-delete-previews/{previewId}/confirm:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -683,7 +685,6 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
-
   /books/{bookId}/recycle:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -728,7 +729,6 @@ paths:
                     type: [string, 'null']
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
-
   /books/{bookId}/recycle/{entryId}/restore:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -777,7 +777,6 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorEnvelope' }
-
   /books/{bookId}/outline/nodes:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -847,7 +846,6 @@ paths:
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '409': { $ref: '#/components/responses/Conflict' }
-
   /books/{bookId}/outline/nodes/{nodeId}:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -995,7 +993,6 @@ paths:
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '409': { $ref: '#/components/responses/Conflict' }
-
   /books/{bookId}/entities/{entityId}:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -1015,8 +1012,7 @@ paths:
           schema:
             enum: [truth, disguised, character_known, reader_known, future]
             default: truth
-        - name: at
-          $ref: '#/components/parameters/TimePointQuery'
+        - $ref: '#/components/parameters/TimePointQuery'
       responses:
         '200':
           description: 实体详情；按 viewpoint 与时点过滤属性
@@ -1057,7 +1053,6 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/VersionConflict' }
-
   /books/{bookId}/entities/{entityId}/relations:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -1072,8 +1067,7 @@ paths:
       operationId: listEntityRelations
       summary: 获取实体的关系（可按时点）
       parameters:
-        - name: at
-          $ref: '#/components/parameters/TimePointQuery'
+        - $ref: '#/components/parameters/TimePointQuery'
       responses:
         '200':
           description: 关系列表
@@ -1130,7 +1124,6 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Unprocessable' }
-
   /books/{bookId}/timeline/query:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -1178,7 +1171,6 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Unprocessable' }
-
   /books/{bookId}/events:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -1262,7 +1254,6 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/VersionConflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
-
   /books/{bookId}/events/{eventId}:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -1340,8 +1331,7 @@ paths:
           schema:
             type: string
             format: uuid
-        - name: at
-          $ref: '#/components/parameters/TimePointQuery'
+        - $ref: '#/components/parameters/TimePointQuery'
       responses:
         '200':
           description: 持有量与来源
@@ -1363,7 +1353,6 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Unprocessable' }
-
   /books/{bookId}/reorder-previews:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -1405,7 +1394,6 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/VersionConflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
-
   /books/{bookId}/reorder-previews/{previewId}/confirm:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -1450,14 +1438,13 @@ paths:
                     type: string
                     format: uuid
         '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
+        '403': { $ref: '#/components/responses/CsrfRejected' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
           description: PREVIEW_STALE 或预览含阻断错误；必须展示原因并重新计算
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorEnvelope' }
-
   /books/{bookId}/sync/pull:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -1501,7 +1488,6 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/VersionConflict' }
-
   /books/{bookId}/sync/push:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -1539,7 +1525,6 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '423': { $ref: '#/components/responses/WorkspaceSwitching' }
-
   /books/{bookId}/offline-manifest:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -1613,7 +1598,6 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
-
   /books/{bookId}/rules/{ruleId}/revisions:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -1673,7 +1657,6 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/VersionConflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
-
   /books/{bookId}/simulations:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -1723,7 +1706,6 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Unprocessable' }
-
   /books/{bookId}/simulations/{simulationId}/postings:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -1783,11 +1765,10 @@ paths:
                       type: string
                       format: uuid
         '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
+        '403': { $ref: '#/components/responses/CsrfRejected' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
-
   /simulations/postings/{postingId}/revocations:
     parameters:
       - name: postingId
@@ -1868,7 +1849,6 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
-
   /ai/tasks/{taskId}:
     parameters:
       - name: taskId
@@ -1889,7 +1869,6 @@ paths:
               schema: { $ref: '#/components/schemas/AiTask' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
-
   /ai/tasks/{taskId}/execute:
     parameters:
       - name: taskId
@@ -1938,7 +1917,6 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '502': { $ref: '#/components/responses/DependencyFailed' }
-
   /ai/candidates/{candidateId}/accept:
     parameters:
       - $ref: '#/components/parameters/CandidateId'
@@ -1989,7 +1967,6 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
-
   /ai/candidates/{candidateId}/discard:
     parameters:
       - $ref: '#/components/parameters/CandidateId'
@@ -2017,7 +1994,6 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
-
   /search:
     get:
       tags: [search]
@@ -2085,8 +2061,7 @@ paths:
                     type: [string, 'null']
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-
+        '403': { $ref: '#/components/responses/CsrfRejected' }
   /books/{bookId}/stats:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -2167,7 +2142,6 @@ paths:
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
-
   /books/{bookId}/imports/previews:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -2208,7 +2182,6 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
-
   /books/{bookId}/imports/previews/{previewId}/confirm:
     parameters:
       - $ref: '#/components/parameters/BookId'
@@ -2260,7 +2233,6 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
-
   /backups:
     post:
       tags: [backup]
@@ -2309,7 +2281,6 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorEnvelope' }
         '423': { $ref: '#/components/responses/WorkspaceSwitching' }
-
   /backups/{backupId}:
     parameters:
       - $ref: '#/components/parameters/BackupId'
@@ -2325,7 +2296,6 @@ paths:
               schema: { $ref: '#/components/schemas/BackupJob' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
-
   /backups/{backupId}/email:
     parameters:
       - $ref: '#/components/parameters/BackupId'
@@ -2347,7 +2317,6 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '503': { $ref: '#/components/responses/DependencyFailed' }
-
   /backups/{backupId}/download:
     parameters:
       - $ref: '#/components/parameters/BackupId'
@@ -2378,7 +2347,6 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorEnvelope' }
-
   /restores:
     post:
       tags: [backup]
@@ -2419,7 +2387,6 @@ paths:
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
-
   /restores/{restoreId}:
     parameters:
       - name: restoreId
@@ -2440,7 +2407,6 @@ paths:
               schema: { $ref: '#/components/schemas/RestoreJob' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
-
   /restores/{restoreId}/switch-previews:
     parameters:
       - name: restoreId
@@ -2465,7 +2431,6 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Unprocessable' }
-
   /restores/{restoreId}/switch:
     parameters:
       - name: restoreId
@@ -2524,7 +2489,6 @@ components:
       in: cookie
       name: zx_session
       description: HttpOnly + Secure + SameSite=Strict 的会话 cookie；由 `/auth/login` 下发。
-
   parameters:
     BookId:
       name: bookId
@@ -2599,8 +2563,12 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/TimePoint' }
-
   responses:
+    CsrfRejected:
+      description: 写操作缺少或携带错误的 `X-CSRF-Token`（与 `csrf_token` cookie 不一致）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
     Unauthenticated:
       description: 未认证或会话已失效
       content:
@@ -2686,6 +2654,7 @@ components:
         - WORKSPACE_SWITCHING
         - RETENTION_EXPIRED
         - PAYLOAD_TOO_LARGE
+        - CSRF_TOKEN_MISMATCH
     ErrorEnvelope:
       type: object
       required: [error]
@@ -2754,7 +2723,6 @@ components:
                 diffSummary:
                   type: [string, 'null']
                   description: 便于作者判断的差异摘要，不含全文
-
     Session:
       type: object
       required: [userId, displayName, csrfTokenHint, expiresAt, absoluteExpiresAt]
@@ -2795,7 +2763,6 @@ components:
           description: 是否为发起请求的当前设备
         userAgent:
           type: [string, 'null']
-
     BookSummary:
       type: object
       required: [id, title, status, version, timelineRevision, chapterCount, wordCount, updatedAt]
@@ -2856,7 +2823,6 @@ components:
         coverAttachmentId:
           type: [string, 'null']
           format: uuid
-
     ChapterSummary:
       type: object
       required: [id, bookId, title, positionKey, version, wordCount, deleted]
@@ -3051,7 +3017,6 @@ components:
         children:
           type: array
           items: { $ref: '#/components/schemas/OutlineNode' }
-
     EntitySummary:
       type: object
       required: [id, bookId, category, name, version, state]
@@ -3202,7 +3167,6 @@ components:
         updatedAt:
           type: string
           format: date-time
-
     TimePoint:
       type: object
       description: |
@@ -3333,7 +3297,6 @@ components:
           items:
             type: string
             format: uuid
-
     Preview:
       type: object
       required: [previewId, status, baseTimelineRevision, fingerprint, changes, issues]
@@ -3546,7 +3509,6 @@ components:
                 type: string
               reason:
                 type: string
-
     RuleSummary:
       type: object
       required: [id, bookId, kind, name, revision, status]
@@ -3907,7 +3869,6 @@ components:
         version:
           type: integer
           format: int64
-
     SearchHit:
       type: object
       required: [type, bookId, bookTitle, title, snippet, sourceId, sourceVersion]
@@ -3998,7 +3959,6 @@ components:
               type: integer
             overdue:
               type: integer
-
     ImportPreview:
       type: object
       required: [previewId, fingerprint, target, detectedFormat, estimatedWordCount, lossItems, conflicts]
@@ -4043,7 +4003,6 @@ components:
           type: array
           items:
             type: string
-
     BackupJob:
       type: object
       required: [backupId, status, createdAt, retentionDays, package]

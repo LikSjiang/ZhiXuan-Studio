@@ -1,0 +1,73 @@
+spring:
+  application:
+    name: studio
+  profiles:
+    default: dev
+  datasource:
+    # 本地开发建议写在 backend/config/local.yaml（已 gitignore）；生产用环境变量注入。
+    url: ${ZX_DB_URL:jdbc:postgresql://127.0.0.1:5432/zhixuan}
+    username: ${ZX_DB_USER:zhixuan}
+    password: ${ZX_DB_PASSWORD:}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+server:
+  address: ${ZX_BIND_ADDRESS:127.0.0.1}
+  port: ${ZX_PORT:8080}
+  forward-headers-strategy: framework
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+studio:
+  auth:
+    # Argon2id (OWASP baseline: 19 MiB, t=2, p=1). Changing these re-hashes on next password change.
+    argon2-salt-length: 16
+    argon2-hash-length: 32
+    argon2-parallelism: 1
+    argon2-memory-kib: 19456
+    argon2-iterations: 2
+    # Local http://127.0.0.1 dev only. Production must be behind HTTPS with ZX_SECURE_COOKIES=true.
+    secure-cookies: ${ZX_SECURE_COOKIES:false}
+    session-cookie-name: zx_session
+    csrf-cookie-name: csrf_token
+    csrf-header-name: X-CSRF-Token
+    idle-timeout: 7d
+    absolute-timeout: 30d
+    max-login-failures: 5
+    login-failure-window: 15m
+    seed-username: ${ZX_AUTHOR_USERNAME:author}
+    seed-display-name: ${ZX_AUTHOR_DISPLAY_NAME:作者}
+    # Never commit a real password. Leave empty in production; seed via the CLI once.
+    seed-password: ${ZX_AUTHOR_PASSWORD:}
+
+---
+
+spring:
+  config:
+    activate:
+      on-profile: dev
+    import: optional:file:./config/local.yaml
+
+---
+
+spring:
+  config:
+    activate:
+      on-profile: test
+  datasource:
+    url: ${ZX_DB_URL:jdbc:postgresql://127.0.0.1:5432/zhixuan_test}
+studio:
+  auth:
+    secure-cookies: false
+    seed-password: e2e-passphrase
