@@ -54,16 +54,16 @@ npm run test:unit
 npx playwright install chromium
 
 # When testing on CI, must build the project first
-pnpm build
+npm run build
 
 # Runs the end-to-end tests
 npm run test:e2e
 # Runs the tests only on Chromium
-pnpm test:e2e --project=chromium
+npm run test:e2e -- --project=chromium
 # Runs the tests of a specific file
-pnpm test:e2e tests/example.spec.ts
+npm run test:e2e -- e2e/example.spec.ts
 # Runs the tests in debug mode
-pnpm test:e2e --debug
+npm run test:e2e -- --debug
 ```
 
 ## 与后端联调
@@ -78,11 +78,30 @@ pwsh ../scripts/e2e.ps1
 
 ## 目录
 
-- `src/app/`：应用入口、根组件、路由与工作台布局
-- `src/shared/api/`：HTTP 客户端（自动附带 `X-CSRF-Token` 双提交）与统一错误类型
-- `src/shared/styles/`：设计令牌与全局样式
-- `src/features/auth/`：登录/会话/设备，自包含 `api / store / types / views`
-- `src/features/books/`：书籍列表与新建，自包含 `api / store / types / views`
-- `src/features/{editor,timeline,offline,ai,backup}/views/`：按领域拆分的功能视图骨架
+```text
+src/
+├── components/             # 通用组件（PascalCase）
+│   └── layout/             # 工作台布局组件
+├── pages/                  # 路由页面（PascalCase + Page 后缀）
+├── hooks/                  # 可复用组合式逻辑（useXxx）
+├── services/               # HTTP 客户端与领域 API 封装
+├── models/                 # Pinia 状态模型
+├── utils/                  # 无状态工具函数
+├── typings/                # 接口、DTO 与领域类型
+├── constants/              # 路由名、导航和存储键等常量
+├── router/                 # 路由表与守卫装配
+├── styles/                 # 设计令牌与全局基础样式
+├── App.vue                 # 根组件
+└── main.ts                 # 应用入口
+```
+
+## 架构约束
+
+- 依赖方向：`pages / components / router` → `hooks / models / services` → `utils / typings / constants`。
+- `services/` 只封装接口请求，不依赖页面、组件或 Pinia 模型。
+- `models/` 只管理领域状态与状态操作，不依赖页面或组件。
+- 跨层复用逻辑放入 `hooks/`；纯函数放入 `utils/`。
+- 颜色和间距统一使用 `styles/tokens.css` 中的设计令牌，不在组件内散落硬编码颜色。
+- 当前样式方案为 Vue SFC 局部样式 + 设计令牌，不引入额外 UI 组件库或 CSS 预处理器。
 
 `offline` 是前端产品名称，对应后端规划中的 `sync` 模块；两者当前均未接入离线同步实现。

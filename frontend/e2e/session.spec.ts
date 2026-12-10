@@ -4,11 +4,24 @@ const API = process.env.E2E_API_URL ?? 'http://127.0.0.1:8080/api/v1'
 const USERNAME = process.env.ZX_AUTHOR_USERNAME ?? 'author'
 const PASSWORD = process.env.ZX_AUTHOR_PASSWORD ?? 'e2e-passphrase'
 
+interface ApiErrorBody {
+  error: { code: string; message: string }
+}
+
+interface AuthSessionBody {
+  csrfTokenHint: string
+  displayName: string
+}
+
+interface DeviceListBody {
+  items: { deviceId: string; current: boolean }[]
+}
+
 interface ApiResult {
   status: number
   headers: Headers
   body: string
-  json: () => Promise<any>
+  json: <T>() => Promise<T>
 }
 
 async function call(method: string, path: string, options: { cookie?: string; csrf?: string; body?: unknown } = {}): Promise<ApiResult> {
@@ -26,7 +39,9 @@ async function call(method: string, path: string, options: { cookie?: string; cs
     status: response.status,
     headers: response.headers,
     body: text,
-    json: async () => JSON.parse(text),
+    json: async function <T>(): Promise<T> {
+      return JSON.parse(text) as T
+    },
   }
 }
 
@@ -62,7 +77,7 @@ test.describe('API 登录会话', () => {
   test('未登录访问受限资源返回 401', async () => {
     const result = await call('GET', '/books')
     expect(result.status).toBe(401)
-    expect((await result.json()).error.code).toBe('UNAUTHENTICATED')
+    expect((await result.json<ApiErrorBody>()).error.code).toBe('UNAUTHENTICATED')
   })
 
   test('错误口令不区分用户名与密码', async () => {
@@ -70,7 +85,7 @@ test.describe('API 登录会话', () => {
       body: { username: 'missing-user', password: 'not-the-passphrase', deviceName: 'x' },
     })
     expect(result.status).toBe(401)
-    expect((await result.json()).error.message).toBe('Invalid username or password')
+    expect((await result.json<ApiErrorBody>()).error.message).toBe('Invalid username or password')
   })
 
   test('登录成功下发 HttpOnly 会话 cookie，会话接口返回作者', async () => {
@@ -83,7 +98,7 @@ test.describe('API 登录会话', () => {
 
     const session = await call('GET', '/auth/session', { cookie: 'zx_session=' + auth.session })
     expect(session.status).toBe(200)
-    const body = await session.json()
+    const body = await session.json<AuthSessionBody>()
     expect(body.csrfTokenHint).toBe(auth.csrf.slice(0, 8))
     expect(body.displayName).toBeTruthy()
   })
@@ -96,7 +111,7 @@ test.describe('API 登录会话', () => {
       body: { title: 'E2E 无 CSRF' },
     })
     expect(without.status).toBe(403)
-    expect((await without.json()).error.code).toBe('CSRF_TOKEN_MISMATCH')
+    expect((await without.json<ApiErrorBody>()).error.code).toBe('CSRF_TOKEN_MISMATCH')
 
     const created = await call('POST', '/books', {
       cookie: auth.cookie,
@@ -112,14 +127,14 @@ test.describe('API 登录会话', () => {
       cookie: 'zx_session=' + auth.session,
     })
     expect(result.status).toBe(404)
-    expect((await result.json()).error.code).toBe('NOT_FOUND')
+    expect((await result.json<ApiErrorBody>()).error.code).toBe('NOT_FOUND')
   })
 
   test('撤销设备后该会话立即失效', async () => {
     const auth = await login('Revoked device')
     const devices = await call('GET', '/auth/devices', { cookie: 'zx_session=' + auth.session })
     expect(devices.status).toBe(200)
-    const items = (await devices.json()).items as { deviceId: string; current: boolean }[]
+    const items = (await devices.json<DeviceListBody>()).items
     const current = items.find((item) => item.current)
     expect(current).toBeTruthy()
 
