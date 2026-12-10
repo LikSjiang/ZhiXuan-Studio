@@ -5,7 +5,7 @@ export const routes: readonly RouteRecordRaw[] = [
   {
     path: '/login',
     name: ROUTE_NAMES.login,
-    component: () => import('@/pages/LoginPage.vue'),
+    component: () => import('@/pages/login/index.vue'),
     meta: { public: true },
   },
   {
@@ -15,37 +15,37 @@ export const routes: readonly RouteRecordRaw[] = [
       {
         path: '',
         name: ROUTE_NAMES.books,
-        component: () => import('@/pages/LibraryPage.vue'),
+        component: () => import('@/pages/library/index.vue'),
       },
       {
         path: 'books/:bookId/editor',
         name: ROUTE_NAMES.editor,
-        component: () => import('@/pages/EditorPage.vue'),
+        component: () => import('@/pages/editor/index.vue'),
       },
       {
         path: 'books/:bookId/timeline',
         name: ROUTE_NAMES.timeline,
-        component: () => import('@/pages/TimelinePage.vue'),
+        component: () => import('@/pages/timeline/index.vue'),
       },
       {
         path: 'books/:bookId/offline',
         name: ROUTE_NAMES.offline,
-        component: () => import('@/pages/OfflinePage.vue'),
+        component: () => import('@/pages/offline/index.vue'),
       },
       {
         path: 'books/:bookId/ai',
         name: ROUTE_NAMES.ai,
-        component: () => import('@/pages/AiPage.vue'),
+        component: () => import('@/pages/ai/index.vue'),
       },
       {
         path: 'books/:bookId/backup',
         name: ROUTE_NAMES.backup,
-        component: () => import('@/pages/BackupPage.vue'),
+        component: () => import('@/pages/backup/index.vue'),
       },
       {
         path: 'settings/devices',
         name: ROUTE_NAMES.devices,
-        component: () => import('@/pages/DevicesPage.vue'),
+        component: () => import('@/pages/devices/index.vue'),
       },
     ],
   },

@@ -3,13 +3,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '@/services/api-error'
 import { useAuthStore } from '@/models/auth'
 import { ROUTE_NAMES } from '@/constants/routes'
-import { getDefaultDeviceName } from '@/utils/device'
+import { LOGIN_FORM_CONFIG, getDefaultDeviceName } from '../config'
 
 export function useLogin() {
   const auth = useAuthStore()
   const route = useRoute()
   const router = useRouter()
-  const username = ref('author')
+  const username = ref(LOGIN_FORM_CONFIG.defaultUsername)
   const password = ref('')
   const deviceName = ref(getDefaultDeviceName())
   const submitting = ref(false)

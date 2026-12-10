@@ -1,15 +1,15 @@
 # 后端架构
 
-后端是 Spring Boot 4.2 / Java 21 的**模块化单体**。技术栈保持 `JdbcClient + Flyway + PostgreSQL`，使用自定义 `AuthFilter` 与内存会话；没有引入 MyBatis-Plus、Mapper XML 或 Quartz。
+后端是 Spring Boot 4.2 / Java 21 的**模块化单体**。技术栈保持 `JdbcClient + Flyway + PostgreSQL`，使用自定义 `AuthFilter` 与内存会话；没有引入 MyBatis-Plus、Mapper XML 或 Quartz。工程规范见 [`docs/开发规范/backend.md`](../docs/开发规范/backend.md)。
 
 ## 模块与职责
 
-| 模块 | 职责 | 允许依赖的内部模块 |
-| --- | --- | --- |
-| `studio-common` | 统一错误码、`ApiException`、`ErrorEnvelope` | 无 |
-| `studio-api` | 领域模型、请求/响应 DTO、Repository 接口、Service 接口 | `studio-common` |
-| `studio-core` | Service 实现、JDBC Repository、会话/限速/口令等基础设施 | `studio-api`、`studio-common` |
-| `studio-as` | Controller、Filter、全局异常处理、健康检查等 Web 接入 | `studio-core`、`studio-api`、`studio-common` |
+| 模块             | 职责                                                     | 允许依赖的内部模块                                        |
+| ---------------- | -------------------------------------------------------- | --------------------------------------------------------- |
+| `studio-common`  | 统一错误码、`ApiException`、`ErrorEnvelope`              | 无                                                        |
+| `studio-api`     | 领域模型、请求/响应 DTO、Repository 接口、Service 接口   | `studio-common`                                           |
+| `studio-core`    | Service 实现、JDBC Repository、会话/限速/口令等基础设施  | `studio-api`、`studio-common`                             |
+| `studio-as`      | Controller、Filter、全局异常处理、健康检查等 Web 接入    | `studio-core`、`studio-api`、`studio-common`              |
 | `studio-runtime` | 启动类、启动 Runner、CLI、配置与 Flyway 资源、可执行打包 | `studio-as`、`studio-core`、`studio-api`、`studio-common` |
 
 依赖方向固定为：
