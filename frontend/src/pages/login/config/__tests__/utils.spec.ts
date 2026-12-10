@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { getDefaultDeviceName } from '../device'
+import { getDefaultDeviceName } from '../utils'
 
 describe('getDefaultDeviceName', () => {
   it('识别 Windows', () => {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useRoute } from 'vue-router'
+import { EDITOR_CONTENT_CONFIG, EDITOR_PAGE_COPY } from './config'
 
 const route = useRoute()
 </script>
@@ -7,18 +8,14 @@ const route = useRoute()
 <template>
   <div class="editor">
     <div class="bar">
-      <span class="state"><span class="dot" /> 骨架 · 正文编辑器待接入</span>
-      <span class="muted small">书籍 {{ route.params.bookId }}</span>
+      <span class="state"><span class="dot" /> {{ EDITOR_PAGE_COPY.statusText }}</span>
+      <span class="muted small">{{ EDITOR_PAGE_COPY.routeLabel }} {{ route.params.bookId }}</span>
     </div>
     <article class="doc">
-      <h1 class="serif" contenteditable="true">第三章　玄桥试剑</h1>
-      <p class="muted small">
-        在此输入正文。自动本地保存、版本历史与回收站将在阶段 A 接入（IndexedDB + 服务端版本）。
-      </p>
+      <h1 class="serif" contenteditable="true">{{ EDITOR_CONTENT_CONFIG.defaultTitle }}</h1>
+      <p class="muted small">{{ EDITOR_CONTENT_CONFIG.hint }}</p>
       <div class="body" contenteditable="true">
-        <p>
-          风从鸣沙口灌进来，吹得灯焰斜斜地倒向西边。玄桥上的剑鸣先是细得像一根线，而后骤然绷紧——
-        </p>
+        <p>{{ EDITOR_CONTENT_CONFIG.defaultBody }}</p>
       </div>
     </article>
   </div>
@@ -34,8 +31,8 @@ const route = useRoute()
   height: 44px;
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 0 18px;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
   border-bottom: 1px solid var(--rule-2);
   background: var(--paper-2);
 }
