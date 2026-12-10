@@ -4,15 +4,16 @@
 
 ## 目录
 
-| 路径 | 说明 |
-| --- | --- |
-| `backend/` | Spring Boot 4.2 + Java 21 模块化单体，Maven 多模块 `common / api / core / as / runtime` |
-| `backend/README.md` | 后端模块职责、依赖方向、类放置规则与常用命令 |
-| `frontend/` | Vue 3 + TypeScript + Vite + Pinia 前端，Playwright 端到端测试 |
-| `docs/api/openapi.yaml` | API 契约（OpenAPI 3.1） |
-| `docs/技术方案/` | 技术实施方案 |
-| `docs/原型/` | 高保真可点击原型 |
-| `scripts/` | 初始化数据库、启动前后端、运行端到端测试 |
+| 路径                    | 说明                                                                                    |
+| ----------------------- | --------------------------------------------------------------------------------------- |
+| `backend/`              | Spring Boot 4.2 + Java 21 模块化单体，Maven 多模块 `common / api / core / as / runtime` |
+| `backend/README.md`     | 后端模块职责、依赖方向、类放置规则与常用命令                                            |
+| `frontend/`             | Vue 3 + TypeScript + Vite + Pinia + UnoCSS 前端，Playwright 端到端测试                  |
+| `docs/开发规范/`        | 前后端工程规范、依赖边界、接口协作和 MR 门禁                                            |
+| `docs/api/openapi.yaml` | API 契约（OpenAPI 3.1）                                                                 |
+| `docs/技术方案/`        | 技术实施方案                                                                            |
+| `docs/原型/`            | 高保真可点击原型                                                                        |
+| `scripts/`              | 初始化数据库、启动前后端、运行端到端测试                                                |
 
 ## 环境
 
@@ -70,11 +71,11 @@ pwsh ./scripts/e2e.ps1
 
 ## 配置项
 
-| 变量 | 默认 | 说明 |
-| --- | --- | --- |
-| `ZX_PORT` | `8080` | 后端端口 |
-| `ZX_BIND_ADDRESS` | `127.0.0.1` | 默认仅本机监听 |
-| `ZX_DB_URL` / `ZX_DB_USER` / `ZX_DB_PASSWORD` | 见 `application.yaml` | 数据库连接 |
-| `ZX_SECURE_COOKIES` | `false` | 生产必须为 `true`，并经 HTTPS 反向代理 |
-| `ZX_AUTHOR_USERNAME` / `ZX_AUTHOR_PASSWORD` | `author` / 空 | 首次启动初始化作者账号；生产不建议长期保留环境变量明文 |
-| `VITE_BACKEND_URL` | `http://127.0.0.1:8080` | 前端开发代理目标 |
+| 变量                                          | 默认                    | 说明                                                   |
+| --------------------------------------------- | ----------------------- | ------------------------------------------------------ |
+| `ZX_PORT`                                     | `8080`                  | 后端端口                                               |
+| `ZX_BIND_ADDRESS`                             | `127.0.0.1`             | 默认仅本机监听                                         |
+| `ZX_DB_URL` / `ZX_DB_USER` / `ZX_DB_PASSWORD` | 见 `application.yaml`   | 数据库连接                                             |
+| `ZX_SECURE_COOKIES`                           | `false`                 | 生产必须为 `true`，并经 HTTPS 反向代理                 |
+| `ZX_AUTHOR_USERNAME` / `ZX_AUTHOR_PASSWORD`   | `author` / 空           | 首次启动初始化作者账号；生产不建议长期保留环境变量明文 |
+| `VITE_BACKEND_URL`                            | `http://127.0.0.1:8080` | 前端开发代理目标                                       |
