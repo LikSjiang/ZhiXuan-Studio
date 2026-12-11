@@ -36,32 +36,40 @@ pwsh ./scripts/dev-backend.ps1
 pwsh ./scripts/dev-frontend.ps1
 ```
 
-## 登录会话骨架（已实现）
+## 阶段 A 已实现
 
-- `POST /api/v1/auth/login`：Argon2id 校验，下发 `zx_session`（HttpOnly、SameSite=Strict）与 `csrf_token` cookie；失败不区分用户名/密码，按来源限速 5 次 / 15 分钟
-- `GET /api/v1/auth/session`：返回作者与滑动过期时间（7 天滑动、30 天绝对）
-- `GET /api/v1/auth/devices`、`DELETE /api/v1/auth/devices/{deviceId}`：按设备查看与撤销，撤销即时失效
-- `POST /api/v1/auth/logout`：清除会话与 cookie
-- 所有写操作必须携带 `X-CSRF-Token`，与 `csrf_token` cookie 双提交一致，否则 `403 CSRF_TOKEN_MISMATCH`
-- `GET /api/v1/books`、`POST /api/v1/books`、`GET /api/v1/books/{bookId}`：书籍隔离骨架；跨工作区或不存在统一 `404 NOT_FOUND`
-- 口令恢复：停服务后在 `backend/` 执行 `java -jar studio-runtime/target/studio-0.0.1-SNAPSHOT.jar --reset-password=author`
+- 认证：Argon2id 登录、HttpOnly 会话 cookie、CSRF 双提交、设备撤销、失败限速；当前会话保存在服务端内存中，重启即失效。
+- 书库与正文：书籍详情/简介/归档、章节 CRUD、TipTap 富文本、1 秒防抖自动保存、历史版本、pin、恢复、删除预览与 30 天回收站。
+- 结构保护：整数章节顺序、事务内乐观锁、统一 `Idempotency-Key` 重放；版本冲突返回 `409 VERSION_CONFLICT`，绝不自动覆盖。
+- 大纲：树形节点 CRUD、父子循环校验，并与书籍时间线修订联动。
+- 离线同步：离线清单、IndexedDB 整书下载与校验、pull/push、逐操作回执、冲突副本保留；前端“离线”对应后端 `sync` 模块。
+- 备份恢复：工作区一致性快照、候选 Argon2id + AES-256-GCM 分块加密包、隔离恢复副本、显式切换预览；原工作区永久保留。
+- 维护任务：未 pin 历史版本与回收站 30 天保留，runtime 每小时清理过期数据。
 
-当前会话保存在服务端内存中（重启即失效，安全兜底）；多实例部署前需替换为加密的 PostgreSQL 会话表。
+当前边界：封面/附件、SMTP 实际投递、多实例会话、时间线事件、规则、伏笔和 AI 能力尚未接入。备份加密参数仍是候选方案，生产启用前必须完成安全评审与恢复演练。
+
+口令恢复：停服务后在 `backend/` 执行 `java -jar studio-runtime/target/studio-0.0.1-SNAPSHOT.jar --reset-password=author`。
 
 ## 测试
 
 ```powershell
-# 后端集成测试（真实 PostgreSQL，覆盖登录/会话/CSRF/设备撤销/限速/书籍隔离）
+# 后端测试（真实 PostgreSQL：认证、正文、幂等、同步、备份恢复、Flyway V1→V4）
 cd ./backend; ./mvnw.cmd clean test
 
 # 前端类型检查与构建
 cd ./frontend; npm run build
 
+# 前端单元测试
+cd ./frontend; npm run test:unit -- --run
+
 # 端到端测试（自动拉起 e2e 后端 + Playwright 真实浏览器）
 pwsh ./scripts/e2e.ps1
+
+# 300 章性能验收（按需运行）
+$env:E2E_PERFORMANCE = '1'; pwsh ./scripts/e2e.ps1 -TestPath performance.spec.ts; Remove-Item Env:E2E_PERFORMANCE
 ```
 
-端到端用例覆盖：未登录 401、错误口令、cookie 属性、CSRF 缺失 403 与带齐成功、跨书 404、设备撤销后会话失效、登出、浏览器登录到设备页再退出。
+端到端用例覆盖：认证与会话、设备撤销、创建书籍与章节、自动保存刷新恢复、双标签冲突处理、离线下载与断网同步、加密备份与错误口令恢复、隔离副本切换；性能用例验证 300 章书籍列表、书籍详情和按需正文加载均在 2 秒内。
 
 ## 技术约束
 
@@ -78,4 +86,7 @@ pwsh ./scripts/e2e.ps1
 | `ZX_DB_URL` / `ZX_DB_USER` / `ZX_DB_PASSWORD` | 见 `application.yaml`   | 数据库连接                                             |
 | `ZX_SECURE_COOKIES`                           | `false`                 | 生产必须为 `true`，并经 HTTPS 反向代理                 |
 | `ZX_AUTHOR_USERNAME` / `ZX_AUTHOR_PASSWORD`   | `author` / 空           | 首次启动初始化作者账号；生产不建议长期保留环境变量明文 |
+| `ZX_BACKUP_ENABLED`                           | `false`                 | 启用加密备份与恢复；开发/测试需显式设为 `true`         |
+| `ZX_BACKUP_DIR`                               | `./data/backups`        | 加密备份包本地存储目录                                 |
+| `ZX_BACKUP_SMTP_ENABLED`                      | `false`                 | 是否允许发起备份邮件投递；阶段 A 未接入实际 SMTP       |
 | `VITE_BACKEND_URL`                            | `http://127.0.0.1:8080` | 前端开发代理目标                                       |

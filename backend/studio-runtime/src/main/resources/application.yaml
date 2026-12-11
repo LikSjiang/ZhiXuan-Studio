@@ -11,6 +11,10 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  servlet:
+    multipart:
+      max-file-size: 2GB
+      max-request-size: 2100MB
 
 server:
   address: ${ZX_BIND_ADDRESS:127.0.0.1}
@@ -50,6 +54,12 @@ studio:
     seed-display-name: ${ZX_AUTHOR_DISPLAY_NAME:作者}
     # Never commit a real password. Leave empty in production; seed via the CLI once.
     seed-password: ${ZX_AUTHOR_PASSWORD:}
+  backup:
+    enabled: ${ZX_BACKUP_ENABLED:false}
+    storage-directory: ${ZX_BACKUP_DIR:./data/backups}
+    retention-days: 7
+    max-package-bytes: 2147483648
+    smtp-enabled: ${ZX_BACKUP_SMTP_ENABLED:false}
 
 ---
 
@@ -71,3 +81,8 @@ studio:
   auth:
     secure-cookies: false
     seed-password: e2e-passphrase
+  backup:
+    enabled: true
+    storage-directory: ./target/test-backups
+    retention-days: 7
+    smtp-enabled: false

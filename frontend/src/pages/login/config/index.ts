@@ -1,5 +1,0 @@
-export { LOGIN_FORM_CONFIG } from './form'
-export type { LoginFormConfig } from './form'
-export { LOGIN_PAGE_COPY } from './constants'
-export type { LoginFeaturePointConfig, LoginPageCopy } from './constants'
-export { getDefaultDeviceName } from './utils'

@@ -35,13 +35,47 @@ npm ci
 npm run dev
 ```
 
-## UnoCSS
+## 目录
 
-- 配置位于 `frontend/uno.config.ts`，使用 `presetWind3`。
-- `src/main.ts` 引入 `virtual:uno.css`。
-- 工作台骨架和占位页已使用原子类与 `skeleton-*` shortcuts。
-- 颜色通过 `brand / ink / muted / surface / line` 映射到现有 CSS 设计令牌。
-- 间距遵循 8px 体系：`2 = 8px`、`4 = 16px`、`6 = 24px`。
+```text
+src/
+├── app/
+│   ├── main.ts                 # 应用入口
+│   ├── App.vue                 # 根组件
+│   ├── router/                 # 路由表、路由名与认证守卫
+│   └── layouts/                # 工作台壳、导航与应用级布局
+├── shared/
+│   ├── api/                    # HTTP 传输、错误解析
+│   ├── constants/              # 路由名、存储键等跨 feature 常量
+│   ├── styles/                 # 设计令牌与全局样式
+│   └── utils/                  # 无状态工具
+└── features/
+    ├── auth/                   # api / store / types / device / views
+    ├── books/                  # 书籍、章节、大纲 API 与书库页面
+    ├── editor/                 # TipTap、canonical 映射、自动保存、冲突处理
+    ├── outline/                # 大纲工作页
+    ├── timeline/               # 阶段 B 占位页
+    ├── offline/                # IndexedDB、离线下载、pull/push
+    ├── ai/                     # 后续阶段占位页
+    └── backup/                 # 加密备份、恢复与工作区切换
+```
+
+领域内按需保留 `api.ts / store.ts / types.ts / views/`。页面私有逻辑留在对应 feature，跨领域复用的能力才上移到 `shared/`。
+
+`offline` 是前端产品名称，对应后端 `sync` 模块；离线页中的“离线与同步”就是该领域的用户入口。
+
+## 架构约束
+
+- 依赖方向：`app -> features -> shared`；`shared` 不得反向依赖 `app` 或 `features`。
+- 一个 feature 可以引用其他 feature 的公开入口（根级 `api.ts / store.ts / types.ts`，以及明确作为跨领域能力的 `offline/db.ts`、`offline/sync.ts`），不得导入其他 feature 的 `views/`、测试或私有实现。
+- 路由名统一放在 `shared/constants/routes.ts`；feature 不得反向导入 `app/router`。
+- `shared/api/http.ts` 只负责传输、CSRF、幂等键和错误 envelope；具体接口封装放在各 feature 的 `api.ts`。
+- 认证会话摘要只放 `features/auth/store.ts`；书库共享状态只放 `features/books/store.ts`。
+- 路由可表达的状态放 URL/query，不复制进 Pinia 后长期双写。
+- 颜色和间距使用 `shared/styles/tokens.css`；UnoCSS 颜色映射保持 `brand / ink / muted / surface / line`。
+- 编辑器只启用阶段 A 约定的 TipTap 节点与标记，统一映射为 `zx-canonical`；不要绕过 canonical 直接持久化 HTML。
+- 程序化载入正文必须抑制自动保存；用户输入才进入 `dirty` 状态。
+- 离线数据写入 IndexedDB 使用版本化事务；只有下载、校验和事务全部成功后才能标记“可离线”。
 
 ### Type-Check, Compile and Minify for Production
 
@@ -84,35 +118,16 @@ npm run test:e2e -- --debug
 pwsh ../scripts/e2e.ps1
 ```
 
-## 目录
+阶段 A 浏览器用例：
 
-```text
-src/
-├── components/             # 通用组件（PascalCase）
-│   └── layout/             # 工作台布局组件
-├── pages/                  # 页面模块（{module}/index.vue + 私有内容）
-├── hooks/                  # 可复用组合式逻辑（useXxx）
-├── services/               # HTTP 客户端与领域 API 封装
-├── models/                 # Pinia 状态模型
-├── utils/                  # 无状态工具函数
-├── typings/                # 接口、DTO 与领域类型
-├── constants/              # 路由名、导航和存储键等常量
-├── router/                 # 路由表与守卫装配
-├── styles/                 # 设计令牌与全局基础样式
-├── App.vue                 # 根组件
-└── main.ts                 # 应用入口
+```powershell
+# 创建书籍/章节、自动保存、双标签冲突
+pwsh ../scripts/e2e.ps1 -TestPath stage-a.spec.ts
+
+# 300 章性能验收（默认跳过）
+$env:E2E_PERFORMANCE = '1'
+pwsh ../scripts/e2e.ps1 -TestPath performance.spec.ts
+Remove-Item Env:E2E_PERFORMANCE
 ```
 
-## 架构约束
-
-- 依赖方向：`pages / components / router` → `hooks / models` → `services` → `utils / typings / constants`。
-- `services/` 只封装接口请求，不依赖页面、组件或 Pinia 模型。
-- `models/` 只管理领域状态与状态操作，不依赖页面或组件。
-- 页面私有组件、Hook、接口、配置与工具放在 `pages/{module}/`；跨页面复用后再上移。
-- 跨层复用逻辑放入 `hooks/`；全局纯函数放入 `utils/`。
-- 颜色和间距统一使用 `styles/tokens.css` 中的设计令牌，不在组件内散落硬编码颜色。
-- 当前样式方案为 UnoCSS 原子类 + Vue SFC 局部样式 + 设计令牌，不引入额外 UI 组件库或 CSS 预处理器。
-- 通用布局优先使用 UnoCSS；复杂局部视觉继续使用 SFC 局部样式。
-- UnoCSS 颜色必须使用 `brand / ink / muted / surface / line` 或设计令牌变量。
-
-`offline` 是前端产品名称，对应后端规划中的 `sync` 模块；两者当前均未接入离线同步实现。
+`scripts/e2e.ps1` 会自动设置 `ZX_BACKUP_ENABLED=true` 与隔离的备份目录，用于验证加密备份和恢复流程。

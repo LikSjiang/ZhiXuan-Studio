@@ -5,6 +5,7 @@ param(
   [string]$DbUser = 'zhixuan',
   [string]$DbPassword = 'zhixuan',
   [string]$AuthorPassword = 'e2e-passphrase',
+  [string]$TestPath = '',
   [switch]$ResetDatabase
 )
 $ErrorActionPreference = 'Stop'
@@ -40,6 +41,8 @@ $env:ZX_DB_USER = $DbUser
 $env:ZX_DB_PASSWORD = $DbPassword
 $env:ZX_AUTHOR_PASSWORD = $AuthorPassword
 $env:ZX_SECURE_COOKIES = 'false'
+$env:ZX_BACKUP_ENABLED = 'true'
+$env:ZX_BACKUP_DIR = './target/e2e-backups'
 
 $stdout = Join-Path $repo 'logs/e2e-backend.log'
 $stderr = Join-Path $repo 'logs/e2e-backend.err.log'
@@ -66,7 +69,9 @@ $env:ZX_AUTHOR_USERNAME = 'author'
 $env:ZX_AUTHOR_PASSWORD = $AuthorPassword
 Push-Location (Join-Path $repo 'frontend')
 try {
-  npx playwright test --project=chromium --reporter=list
+  $playwrightArgs = @('playwright', 'test', '--project=chromium', '--reporter=list')
+  if ($TestPath) { $playwrightArgs += $TestPath }
+  & npx @playwrightArgs
 }
 finally {
   Pop-Location

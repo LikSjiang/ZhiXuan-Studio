@@ -7,6 +7,8 @@ public record BookSummary(
         UUID id,
         UUID workspaceId,
         String title,
+        String description,
+        UUID coverAttachmentId,
         String status,
         long version,
         long timelineRevision,

@@ -8,6 +8,7 @@ import com.zhixuan.studio.common.error.ApiException;
 import com.zhixuan.studio.common.error.ErrorCode;
 import com.zhixuan.studio.common.error.ErrorEnvelope;
 import com.zhixuan.studio.core.auth.AuthProperties;
+import com.zhixuan.studio.core.workspace.WorkspaceWriteGuard;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Cookie;
@@ -15,6 +16,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.json.JsonMapper;
@@ -24,6 +27,7 @@ import java.util.Arrays;
 import java.util.Set;
 
 @Component
+@Order(Ordered.HIGHEST_PRECEDENCE + 10)
 public class AuthFilter extends OncePerRequestFilter {
 
     public static final String CURRENT_USER = AuthFilter.class.getName() + ".currentUser";
@@ -34,11 +38,14 @@ public class AuthFilter extends OncePerRequestFilter {
     private final AuthService authService;
     private final AuthProperties properties;
     private final JsonMapper objectMapper;
+    private final WorkspaceWriteGuard writeGuard;
 
-    public AuthFilter(AuthService authService, AuthProperties properties, JsonMapper objectMapper) {
+    public AuthFilter(AuthService authService, AuthProperties properties, JsonMapper objectMapper,
+                      WorkspaceWriteGuard writeGuard) {
         this.authService = authService;
         this.properties = properties;
         this.objectMapper = objectMapper;
+        this.writeGuard = writeGuard;
     }
 
     @Override
@@ -65,10 +72,11 @@ public class AuthFilter extends OncePerRequestFilter {
                 authService.verifyCsrf(user,
                         request.getHeader(properties.csrfHeaderName()),
                         readCookie(request, properties.csrfCookieName()));
+                writeGuard.requireWritable(user.workspaceId());
             }
             request.setAttribute(CURRENT_USER, user);
             request.setAttribute(CURRENT_PRINCIPAL,
-                    new CurrentUser(user.userId(), user.displayName(), user.workspaceId()));
+                    new CurrentUser(user.userId(), user.displayName(), user.workspaceId(), user.session().deviceId()));
             chain.doFilter(request, response);
         } catch (ApiException ex) {
             writeError(response, ex, request);

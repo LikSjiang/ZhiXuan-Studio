@@ -158,7 +158,7 @@ test.describe('API 登录会话', () => {
 
 test.describe('浏览器登录流程', () => {
   test('登录 -> 工作台 -> 设备页 -> 退出', async ({ page }) => {
-    await page.goto('/')
+    await page.goto('/', { waitUntil: 'domcontentloaded' })
     await expect(page).toHaveURL(/\/login/)
     await page.getByLabel('用户名').fill(USERNAME)
     await page.getByLabel('密码').fill(PASSWORD)
