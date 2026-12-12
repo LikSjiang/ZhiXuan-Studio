@@ -4,6 +4,9 @@ export interface ChapterOption {
   id: string
   title: string
   label: string
+  locationIds: string[]
+  characterIds: string[]
+  status: string
 }
 
 export function entityId(prefix: string): string {
@@ -32,7 +35,18 @@ export function chaptersOf(document: WorkbenchDocument): ChapterOption[] {
         const title = typeof chapter.title === 'string' ? chapter.title : '未命名章节'
         const order = typeof chapter.order === 'number' ? chapter.order : result.length + 1
         const volumeTitle = typeof volume.title === 'string' ? volume.title : '未分卷'
-        result.push({ id, title, label: `${volumeTitle} · 第${order}章 ${title}` })
+        result.push({
+          id,
+          title,
+          label: `${volumeTitle} · 第${order}章 ${title}`,
+          locationIds: Array.isArray(chapter.locationIds)
+            ? chapter.locationIds.filter((value): value is string => typeof value === 'string')
+            : [],
+          characterIds: Array.isArray(chapter.characterIds)
+            ? chapter.characterIds.filter((value): value is string => typeof value === 'string')
+            : [],
+          status: typeof chapter.status === 'string' ? chapter.status : '',
+        })
       }
     }
   }

@@ -101,6 +101,66 @@ export interface Character extends WorkbenchEntity {
   notes: string
 }
 
+export interface Faction extends WorkbenchEntity {
+  id: string
+  name: string
+  type: string
+  tier: string
+  leaderId: string | null
+  seatPlaceId: string | null
+  territoryPolygonId: string | null
+  creed: string
+  resources: string[]
+  enemyIds: string[]
+  notes: string
+}
+
+export interface LocationEntity extends WorkbenchEntity {
+  id: string
+  name: string
+  type: string
+  parentId: string | null
+  mapId: string | null
+  childMapId: string | null
+  layerId: string | null
+  x: number | null
+  y: number | null
+  scaleHint: string
+  desc: string
+  ownerFactionId: string | null
+  eraIds: string[]
+  revealChapterId: string | null
+}
+
+export interface MapLayer {
+  id: string
+  name: string
+  visible: boolean
+  locked: boolean
+}
+
+export interface MapPolygon {
+  id: string
+  layerId: string
+  factionId?: string | null
+  eraId?: string | null
+  points?: unknown
+}
+
+export interface WorkbenchMap extends WorkbenchEntity {
+  id: string
+  name: string
+  parentId: string | null
+  layers: MapLayer[]
+  markers: string[]
+  polygons: MapPolygon[]
+}
+
+export interface EraEntity extends WorkbenchEntity {
+  id: string
+  name: string
+}
+
 export interface WorkbenchDocument {
   meta: {
     schemaVersion: number
@@ -116,10 +176,10 @@ export interface WorkbenchDocument {
     resources: PowerResource[]
   }
   characters: Character[]
-  factions: WorkbenchEntity[]
-  locations: WorkbenchEntity[]
-  maps: WorkbenchEntity[]
-  eras: WorkbenchEntity[]
+  factions: Faction[]
+  locations: LocationEntity[]
+  maps: WorkbenchMap[]
+  eras: EraEntity[]
   timeline: WorkbenchEntity[]
   outline: {
     volumes: WorkbenchEntity[]

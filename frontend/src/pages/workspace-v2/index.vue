@@ -6,6 +6,8 @@ import { useAuthStore } from '@/models/auth'
 import { useWorkbenchStore } from '@/models/workbench'
 import CharactersSection from './components/CharactersSection.vue'
 import ConflictDialog from './components/ConflictDialog.vue'
+import FactionsSection from './components/FactionsSection.vue'
+import LocationsSection from './components/LocationsSection.vue'
 import MasterSection from './components/MasterSection.vue'
 import PowerSection from './components/PowerSection.vue'
 import SectionPlaceholder from './components/SectionPlaceholder.vue'
@@ -140,6 +142,14 @@ async function reloadConflict() {
           />
           <CharactersSection
             v-else-if="section === 'characters' && workbench.document"
+            :document="workbench.document"
+          />
+          <FactionsSection
+            v-else-if="section === 'factions' && workbench.document"
+            :document="workbench.document"
+          />
+          <LocationsSection
+            v-else-if="section === 'locations' && workbench.document"
             :document="workbench.document"
           />
           <SectionPlaceholder
