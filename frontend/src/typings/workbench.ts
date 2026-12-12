@@ -285,6 +285,79 @@ export interface ConsistencyCheckResponse {
   warningCount: number
 }
 
+export type SnapshotReason = 'manual' | 'auto' | 'pre_restore' | 'pre_import'
+
+export interface SnapshotSummary {
+  id: string
+  projectId: string
+  projectRevision: number
+  reason: SnapshotReason
+  label: string
+  byteSize: number
+  createdAt: string
+}
+
+export interface SnapshotList {
+  items: SnapshotSummary[]
+}
+
+export interface SnapshotDetail extends SnapshotSummary {
+  document: WorkbenchDocument
+}
+
+export interface CreateSnapshotRequest {
+  label?: string
+}
+
+export interface RestoreSnapshotRequest {
+  baseRevision: number
+}
+
+export interface BackupProject {
+  title: string
+  authorName: string
+}
+
+export interface WorkbenchBackup {
+  format: 'zhixuan-workbench-backup'
+  formatVersion: 1
+  exportedAt: string
+  project: BackupProject
+  digestSha256: string
+  document: WorkbenchDocument
+}
+
+export interface ImportWarning {
+  code: string
+  message: string
+  path: string | null
+}
+
+export interface EntityCounts {
+  world: number
+  powerLevels: number
+  characters: number
+  factions: number
+  locations: number
+  chapters: number
+  foreshadowing: number
+  glossary: number
+}
+
+export interface ImportPreview {
+  valid: boolean
+  sourceFormatVersion: number
+  sourceDigest: string
+  counts: EntityCounts
+  warnings: ImportWarning[]
+}
+
+export interface DownloadedFile {
+  blob: Blob
+  filename: string
+  contentType: string
+}
+
 export interface WorkbenchDocument {
   meta: {
     schemaVersion: number
@@ -355,6 +428,7 @@ export type WorkbenchSectionKey =
   | 'glossary'
   | 'inbox'
   | 'checks'
+  | 'backup'
   | 'settings'
 
 export type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error' | 'conflict'

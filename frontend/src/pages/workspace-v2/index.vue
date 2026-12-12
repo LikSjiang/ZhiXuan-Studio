@@ -4,6 +4,7 @@ import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ROUTE_NAMES } from '@/constants/routes'
 import { useAuthStore } from '@/models/auth'
 import { useWorkbenchStore } from '@/models/workbench'
+import BackupSection from './components/BackupSection.vue'
 import CharactersSection from './components/CharactersSection.vue'
 import ChecksSection from './components/ChecksSection.vue'
 import ConflictDialog from './components/ConflictDialog.vue'
@@ -176,6 +177,10 @@ async function reloadConflict() {
           />
           <ChecksSection
             v-else-if="section === 'checks' && workbench.document"
+            :document="workbench.document"
+          />
+          <BackupSection
+            v-else-if="section === 'backup' && workbench.document"
             :document="workbench.document"
           />
           <SettingsSection

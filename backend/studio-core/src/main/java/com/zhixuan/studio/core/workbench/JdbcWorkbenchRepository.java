@@ -1,6 +1,10 @@
 package com.zhixuan.studio.core.workbench;
 
 import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.CreateProjectRequest;
+import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.RestoreSnapshotRequest;
+import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.SaveWorkbenchDocumentResponse;
+import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.SnapshotDetail;
+import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.SnapshotSummary;
 import com.zhixuan.studio.api.workbench.model.WorkbenchDocumentState;
 import com.zhixuan.studio.api.workbench.model.WorkbenchProjectSummary;
 import com.zhixuan.studio.api.workbench.repository.WorkbenchRepository;
@@ -26,6 +30,10 @@ public class JdbcWorkbenchRepository implements WorkbenchRepository {
     private static final String PROJECT_COLUMNS = """
             id, workspace_id, title, author_name, status, revision, schema_version,
             created_at, updated_at
+            """;
+
+    private static final String SNAPSHOT_COLUMNS = """
+            id, project_id, project_revision, reason, label, payload_bytes, created_at
             """;
 
     private final JdbcClient jdbcClient;
@@ -175,6 +183,7 @@ public class JdbcWorkbenchRepository implements WorkbenchRepository {
         if (current.revision() != baseRevision) {
             throw versionConflict(current.revision());
         }
+        maybeCreateAutoSnapshot(projectId, current.revision());
         int documentUpdated = jdbcClient.sql("""
                 update workbench_document
                    set payload = cast(:payload as jsonb),
@@ -206,6 +215,179 @@ public class JdbcWorkbenchRepository implements WorkbenchRepository {
                 .param("workspaceId", workspaceId)
                 .update();
         return findByIdAndWorkspace(workspaceId, projectId).orElseThrow(ApiException::notFound);
+    }
+
+    @Override
+    public List<SnapshotSummary> listSnapshots(UUID workspaceId, UUID projectId, int limit, String reason) {
+        String filter = reason == null ? "" : " and s.reason = :reason";
+        String sql = "select s.id as id, s.project_id as project_id, s.project_revision as project_revision,"
+                + " s.reason as reason, s.label as label, s.payload_bytes as payload_bytes,"
+                + " s.created_at as created_at"
+                + " from workbench_snapshot s"
+                + " join workbench_project p on p.id = s.project_id"
+                + " where p.id = :projectId and p.workspace_id = :workspaceId"
+                + filter
+                + " order by s.created_at desc limit :limit";
+        var statement = jdbcClient.sql(sql)
+                .param("projectId", projectId)
+                .param("workspaceId", workspaceId)
+                .param("limit", limit);
+        if (reason != null) statement = statement.param("reason", reason);
+        return statement.query(this::mapSnapshot).list();
+    }
+
+    @Override
+    public Optional<SnapshotDetail> findSnapshot(UUID workspaceId, UUID projectId, UUID snapshotId) {
+        return jdbcClient.sql("""
+                select s.id, s.project_id, s.project_revision, s.reason, s.label,
+                       s.payload_bytes, s.created_at, s.payload::text as payload
+                  from workbench_snapshot s
+                  join workbench_project p on p.id = s.project_id
+                 where s.id = :snapshotId
+                   and s.project_id = :projectId
+                   and p.workspace_id = :workspaceId
+                """)
+                .param("snapshotId", snapshotId)
+                .param("projectId", projectId)
+                .param("workspaceId", workspaceId)
+                .query((rs, rowNum) -> new SnapshotDetail(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("project_id", UUID.class),
+                        rs.getLong("project_revision"),
+                        rs.getString("reason"),
+                        rs.getString("label"),
+                        rs.getInt("payload_bytes"),
+                        instant(rs, "created_at"),
+                        parse(rs.getString("payload"))))
+                .optional();
+    }
+
+    @Override
+    public SnapshotSummary createSnapshot(UUID workspaceId, UUID projectId, String reason, String label) {
+        return jdbcClient.sql("""
+                insert into workbench_snapshot (
+                    id, project_id, project_revision, reason, label, payload, payload_bytes
+                )
+                select gen_random_uuid(), p.id, p.revision, :reason, :label, d.payload, d.payload_bytes
+                  from workbench_project p
+                  join workbench_document d on d.project_id = p.id
+                 where p.id = :projectId and p.workspace_id = :workspaceId
+                returning
+                """ + SNAPSHOT_COLUMNS)
+                .param("projectId", projectId)
+                .param("workspaceId", workspaceId)
+                .param("reason", reason)
+                .param("label", label == null ? "" : label)
+                .query(this::mapSnapshot)
+                .optional()
+                .orElseThrow(ApiException::notFound);
+    }
+
+    @Override
+    public SaveWorkbenchDocumentResponse restoreSnapshot(UUID workspaceId, UUID projectId, UUID snapshotId,
+                                                          RestoreSnapshotRequest request) {
+        WorkbenchProjectSummary current = jdbcClient.sql("select " + PROJECT_COLUMNS + """
+                 from workbench_project
+                 where id = :projectId and workspace_id = :workspaceId
+                 for update
+                """)
+                .param("projectId", projectId)
+                .param("workspaceId", workspaceId)
+                .query(this::mapProject)
+                .optional()
+                .orElseThrow(ApiException::notFound);
+        if ("archived".equals(current.status())) throw projectArchived(current.revision());
+        if (current.revision() != request.baseRevision()) throw versionConflict(current.revision());
+        SnapshotDetail snapshot = findSnapshot(workspaceId, projectId, snapshotId)
+                .orElseThrow(ApiException::notFound);
+        jdbcClient.sql("""
+                insert into workbench_snapshot (
+                    id, project_id, project_revision, reason, label, payload, payload_bytes
+                )
+                select gen_random_uuid(), :projectId, :projectRevision, 'pre_restore', '恢复前自动快照',
+                       d.payload, d.payload_bytes
+                  from workbench_document d
+                 where d.project_id = :projectId
+                """)
+                .param("projectId", projectId)
+                .param("projectRevision", current.revision())
+                .update();
+        int restored = jdbcClient.sql("""
+                update workbench_document d
+                   set payload = s.payload,
+                       payload_bytes = s.payload_bytes,
+                       updated_at = now()
+                  from workbench_snapshot s
+                 where d.project_id = :projectId
+                   and s.id = :snapshotId
+                   and s.project_id = d.project_id
+                """)
+                .param("projectId", projectId)
+                .param("snapshotId", snapshot.id())
+                .update();
+        if (restored == 0) throw ApiException.notFound();
+        jdbcClient.sql("""
+                update workbench_project
+                   set revision = revision + 1, updated_at = now()
+                 where id = :projectId and workspace_id = :workspaceId
+                """)
+                .param("projectId", projectId)
+                .param("workspaceId", workspaceId)
+                .update();
+        WorkbenchProjectSummary restoredProject = findByIdAndWorkspace(workspaceId, projectId)
+                .orElseThrow(ApiException::notFound);
+        return new SaveWorkbenchDocumentResponse(restoredProject.id(), restoredProject.revision(),
+                restoredProject.updatedAt());
+    }
+
+    private void maybeCreateAutoSnapshot(UUID projectId, long projectRevision) {
+        jdbcClient.sql("""
+                insert into workbench_snapshot (
+                    id, project_id, project_revision, reason, label, payload, payload_bytes
+                )
+                select gen_random_uuid(), :projectId, :projectRevision, 'auto', '自动快照',
+                       d.payload, d.payload_bytes
+                  from workbench_document d
+                 where d.project_id = :projectId
+                   and not exists (
+                       select 1 from workbench_snapshot s
+                        where s.project_id = :projectId
+                          and s.reason = 'auto'
+                          and s.created_at > now() - interval '30 minutes'
+                   )
+                """)
+                .param("projectId", projectId)
+                .param("projectRevision", projectRevision)
+                .update();
+        jdbcClient.sql("""
+                delete from workbench_snapshot
+                 where project_id = :projectId
+                   and reason = 'auto'
+                   and id in (
+                       select id from (
+                           select id, created_at,
+                                  row_number() over (order by created_at desc) as rn
+                             from workbench_snapshot
+                            where project_id = :projectId and reason = 'auto'
+                       ) ranked
+                        where ranked.rn > 50
+                           or ranked.created_at < now() - interval '30 days'
+                   )
+                """)
+                .param("projectId", projectId)
+                .update();
+    }
+
+    private SnapshotSummary mapSnapshot(ResultSet rs, int rowNum) throws SQLException {
+        return new SnapshotSummary(
+                rs.getObject("id", UUID.class),
+                rs.getObject("project_id", UUID.class),
+                rs.getLong("project_revision"),
+                rs.getString("reason"),
+                rs.getString("label"),
+                rs.getInt("payload_bytes"),
+                instant(rs, "created_at")
+        );
     }
 
     private WorkbenchProjectSummary mapProject(ResultSet rs, int rowNum) throws SQLException {

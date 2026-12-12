@@ -5,10 +5,17 @@ import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.ConsistencyCheckReques
 import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.ConsistencyCheckResponse;
 import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.ConsistencyIssue;
 import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.CreateProjectRequest;
+import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.CreateSnapshotRequest;
+import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.ImportPreview;
 import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.ProjectListResponse;
+import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.RestoreSnapshotRequest;
 import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.SaveWorkbenchDocumentRequest;
 import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.SaveWorkbenchDocumentResponse;
+import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.SnapshotDetail;
+import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.SnapshotList;
+import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.SnapshotSummary;
 import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.UpdateProjectRequest;
+import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.WorkbenchBackup;
 import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.WorkbenchDocumentResponse;
 import com.zhixuan.studio.api.workbench.model.WorkbenchDocumentState;
 import com.zhixuan.studio.api.workbench.model.WorkbenchProjectSummary;
@@ -35,17 +42,20 @@ public class WorkbenchServiceImpl implements WorkbenchService {
     private final DefaultWorkbenchDocumentFactory documents;
     private final WorkbenchDocumentValidator validator;
     private final WorkbenchConsistencyChecker consistencyChecker;
+    private final WorkbenchBackupService backupService;
     private final IdempotencyService idempotency;
 
     public WorkbenchServiceImpl(WorkbenchRepository repository,
                                 DefaultWorkbenchDocumentFactory documents,
                                 WorkbenchDocumentValidator validator,
                                 WorkbenchConsistencyChecker consistencyChecker,
+                                WorkbenchBackupService backupService,
                                 IdempotencyService idempotency) {
         this.repository = repository;
         this.documents = documents;
         this.validator = validator;
         this.consistencyChecker = consistencyChecker;
+        this.backupService = backupService;
         this.idempotency = idempotency;
     }
 
@@ -143,6 +153,98 @@ public class WorkbenchServiceImpl implements WorkbenchService {
         int errorCount = (int) issues.stream().filter(issue -> "error".equals(issue.severity())).count();
         int warningCount = issues.size() - errorCount;
         return new ConsistencyCheckResponse(Instant.now(), state.revision(), issues, errorCount, warningCount);
+    }
+
+    @Override
+    public SnapshotList listSnapshots(AuthenticatedUser user, UUID projectId, int limit, String reason) {
+        repository.findByIdAndWorkspace(user.workspaceId(), projectId).orElseThrow(ApiException::notFound);
+        String normalizedReason = reason == null || reason.isBlank() ? null : reason.trim();
+        if (normalizedReason != null && !Set.of("manual", "auto", "pre_restore", "pre_import").contains(normalizedReason)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR, "Unsupported snapshot reason");
+        }
+        int safeLimit = Math.max(1, Math.min(limit, 200));
+        return new SnapshotList(repository.listSnapshots(user.workspaceId(), projectId, safeLimit, normalizedReason));
+    }
+
+    @Override
+    public SnapshotDetail getSnapshot(AuthenticatedUser user, UUID projectId, UUID snapshotId) {
+        return repository.findSnapshot(user.workspaceId(), projectId, snapshotId)
+                .orElseThrow(ApiException::notFound);
+    }
+
+    @Override
+    @Transactional
+    public SnapshotSummary createSnapshot(AuthenticatedUser user, UUID idempotencyKey, UUID projectId,
+                                          CreateSnapshotRequest request) {
+        String label = request == null || request.label() == null ? "" : request.label().trim();
+        if (label.length() > 120) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR, "Snapshot label is too long");
+        }
+        String path = "/projects/" + projectId + "/snapshots";
+        return idempotency.execute(user.userId(), idempotencyKey, "POST", path, request, 201,
+                () -> repository.createSnapshot(user.workspaceId(), projectId, "manual", label),
+                SnapshotSummary.class);
+    }
+
+    @Override
+    @Transactional
+    public SaveWorkbenchDocumentResponse restoreSnapshot(AuthenticatedUser user, UUID idempotencyKey, UUID projectId,
+                                                           UUID snapshotId, RestoreSnapshotRequest request) {
+        String path = "/projects/" + projectId + "/snapshots/" + snapshotId + "/restore";
+        return idempotency.execute(user.userId(), idempotencyKey, "POST", path, request, 200,
+                () -> repository.restoreSnapshot(user.workspaceId(), projectId, snapshotId, request),
+                SaveWorkbenchDocumentResponse.class);
+    }
+
+    @Override
+    public WorkbenchBackup exportJson(AuthenticatedUser user, UUID projectId) {
+        WorkbenchProjectSummary project = repository.findByIdAndWorkspace(user.workspaceId(), projectId)
+                .orElseThrow(ApiException::notFound);
+        WorkbenchDocumentState state = repository.findDocument(user.workspaceId(), projectId)
+                .orElseThrow(ApiException::notFound);
+        return backupService.exportBackup(project, state.document());
+    }
+
+    @Override
+    public String exportMarkdown(AuthenticatedUser user, UUID projectId) {
+        WorkbenchProjectSummary project = repository.findByIdAndWorkspace(user.workspaceId(), projectId)
+                .orElseThrow(ApiException::notFound);
+        WorkbenchDocumentState state = repository.findDocument(user.workspaceId(), projectId)
+                .orElseThrow(ApiException::notFound);
+        return backupService.exportMarkdown(project, state.document());
+    }
+
+    @Override
+    public String exportOutlineCsv(AuthenticatedUser user, UUID projectId) {
+        WorkbenchDocumentState state = repository.findDocument(user.workspaceId(), projectId)
+                .orElseThrow(ApiException::notFound);
+        return backupService.exportOutlineCsv(state.document());
+    }
+
+    @Override
+    public String exportChapterPack(AuthenticatedUser user, UUID projectId, String chapterId, String format) {
+        WorkbenchDocumentState state = repository.findDocument(user.workspaceId(), projectId)
+                .orElseThrow(ApiException::notFound);
+        return backupService.exportChapterPack(state.document(), chapterId, format);
+    }
+
+    @Override
+    public ImportPreview previewImport(AuthenticatedUser user, WorkbenchBackup backup) {
+        return backupService.preview(backup);
+    }
+
+    @Override
+    @Transactional
+    public WorkbenchProjectSummary importProject(AuthenticatedUser user, UUID idempotencyKey, WorkbenchBackup backup) {
+        return idempotency.execute(user.userId(), idempotencyKey, "POST", "/project-imports", backup, 201, () -> {
+            JsonNode document = backupService.validateBackup(backup);
+            int payloadBytes = validator.validateAndMeasure(document);
+            CreateProjectRequest request = new CreateProjectRequest(
+                    backup.project().title().trim(),
+                    backup.project().authorName() == null ? "" : backup.project().authorName().trim(),
+                    "blank");
+            return repository.create(user.workspaceId(), request, document, payloadBytes);
+        }, WorkbenchProjectSummary.class);
     }
 
     private String requireText(String value, String field) {

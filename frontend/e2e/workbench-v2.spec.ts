@@ -180,6 +180,40 @@ test.describe('v2 工作台', () => {
     await expect(page.locator('.issue-row').filter({ hasText: '伏笔超期' })).toBeVisible({ timeout: 8_000 })
     await expect(page.locator('.issue-row').filter({ hasText: '时间线冲突' })).toBeVisible()
   })
+  test('数据保护支持快照、JSON 导出与新作品导入', async ({ page }) => {
+    await login(page)
+    await createProject(page, `E2E 数据保护 ${Date.now()}`)
+
+    await page.getByRole('link', { name: /数据保护/ }).click()
+    await expect(page.getByRole('heading', { name: '让创作资产有退路，也有出口' })).toBeVisible()
+    await page.getByLabel('快照说明').fill('E2E 基线')
+    await page.getByRole('button', { name: '创建快照' }).click()
+    await expect(page.getByText('快照已创建：E2E 基线')).toBeVisible()
+    await expect(page.locator('.snapshot-row').filter({ hasText: 'E2E 基线' })).toBeVisible()
+
+    const projectId = page.url().match(/\/workspace\/([^/]+)\//)?.[1]
+    expect(projectId).toBeTruthy()
+    const downloadPromise = page.waitForEvent('download')
+    await page.getByRole('button', { name: '导出 JSON 备份' }).click()
+    const download = await downloadPromise
+    expect(download.suggestedFilename()).toBe('workbench-backup.json')
+
+    const backup = await page.evaluate(async (id) => {
+      const response = await fetch(`/api/v2/projects/${id}/exports/json`, { credentials: 'same-origin' })
+      return await response.text()
+    }, projectId)
+    expect(JSON.parse(backup).format).toBe('zhixuan-workbench-backup')
+
+    await page.getByLabel('选择 JSON 备份').setInputFiles({
+      name: 'workbench-backup.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(backup),
+    })
+    await expect(page.getByText(/预检通过/)).toBeVisible({ timeout: 8_000 })
+    await page.getByRole('button', { name: '导入为新作品' }).click()
+    await expect(page).toHaveURL(/\/workspace\/[^/]+\/master$/, { timeout: 8_000 })
+    await expect(page.getByRole('heading', { name: '先把故事的骨架立住' })).toBeVisible()
+  })
   test('服务器版本更新后显示版本冲突弹窗并保留本地草稿', async ({ page }) => {
     await login(page)
     await createProject(page, `E2E 冲突 ${Date.now()}`)

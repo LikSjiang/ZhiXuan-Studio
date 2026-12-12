@@ -81,4 +81,74 @@ public final class WorkbenchDtos {
             int warningCount
     ) {
     }
+
+    public record SnapshotSummary(
+            UUID id,
+            UUID projectId,
+            long projectRevision,
+            String reason,
+            String label,
+            int byteSize,
+            Instant createdAt
+    ) {
+    }
+
+    public record SnapshotList(List<SnapshotSummary> items) {
+    }
+
+    public record SnapshotDetail(
+            UUID id,
+            UUID projectId,
+            long projectRevision,
+            String reason,
+            String label,
+            int byteSize,
+            Instant createdAt,
+            JsonNode document
+    ) {
+    }
+
+    public record CreateSnapshotRequest(@Size(max = 120) String label) {
+    }
+
+    public record RestoreSnapshotRequest(@Positive long baseRevision) {
+    }
+
+    public record BackupProject(@Size(min = 1, max = 200) String title,
+                                @Size(max = 128) String authorName) {
+    }
+
+    public record WorkbenchBackup(
+            String format,
+            Integer formatVersion,
+            Instant exportedAt,
+            BackupProject project,
+            String digestSha256,
+            JsonNode document
+    ) {
+    }
+
+    public record ImportWarning(String code, String message, String path) {
+    }
+
+    public record EntityCounts(
+            int world,
+            int powerLevels,
+            int characters,
+            int factions,
+            int locations,
+            int chapters,
+            int foreshadowing,
+            int glossary
+    ) {
+    }
+
+    public record ImportPreview(
+            boolean valid,
+            int sourceFormatVersion,
+            String sourceDigest,
+            EntityCounts counts,
+            List<ImportWarning> warnings
+    ) {
+    }
 }

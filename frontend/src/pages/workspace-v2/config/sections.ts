@@ -44,6 +44,7 @@ export const WORKBENCH_NAV_GROUPS: readonly WorkbenchNavGroup[] = [
       { key: 'glossary', label: '术语', glyph: '词', description: '专名、释义与禁用错写形式' },
       { key: 'inbox', label: '灵感箱', glyph: '灵', description: '快速记录尚未归类的灵感片段' },
       { key: 'checks', label: '一致性校验', glyph: '校', description: '引用、境界、时间线和伏笔检查' },
+      { key: 'backup', label: '数据保护', glyph: '备', description: '快照、导出、导入与开章包' },
       { key: 'settings', label: '设置', glyph: '设', description: '校验规则、阈值与作品偏好' },
     ],
   },
