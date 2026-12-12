@@ -98,14 +98,27 @@ test.describe('v2 工作台', () => {
     await page.getByLabel('驻地').selectOption({ label: '问剑峰' })
     await waitForAutosave(page)
 
+    await page.getByRole('link', { name: /世界地图/ }).click()
+    await expect(page.locator('.map-wrap svg')).toContainText('问剑峰')
+    await page.getByRole('button', { name: '添加地点' }).click()
+    await page.locator('.map-wrap svg').click({ position: { x: 520, y: 310 } })
+    await expect(page.locator('.detail-card')).toContainText('新地点')
+    await waitForAutosave(page)
+
+    await page.getByRole('link', { name: /大纲/ }).click()
+    await page.getByRole('button', { name: '+ 新建卷' }).first().click()
+    await page.getByLabel('卷名').fill('第一卷 问剑')
+    await page.getByRole('button', { name: '+ 新建篇' }).click()
+    await page.getByLabel('篇名').fill('第一篇 山门')
+    await page.getByRole('button', { name: '+ 新建章纲' }).click()
+    await page.getByLabel('章节名').fill('问剑峰试炼')
+    await page.getByRole('checkbox', { name: '林砚' }).check()
+    await page.getByRole('checkbox', { name: '问剑峰' }).check()
+    await waitForAutosave(page)
+
     const projectId = page.url().match(/\/workspace\/([^/]+)\//)?.[1]
     expect(projectId).toBeTruthy()
     const linked = await page.evaluate(async (id) => {
-      const csrf =
-        document.cookie
-          .split('; ')
-          .find((part) => part.startsWith('csrf_token='))
-          ?.split('=')[1] ?? ''
       const response = await fetch(`/api/v2/projects/${id}/document`, { credentials: 'same-origin' })
       const envelope = await response.json()
       const docData = envelope.document
@@ -113,61 +126,25 @@ test.describe('v2 工作台', () => {
       const location = docData.locations.find((item: { name: string }) => item.name === '问剑峰')
       const character = docData.characters.find((item: { name: string }) => item.name === '林砚')
       const map = docData.maps.find((item: { markers: string[] }) => item.markers.includes(location.id))
-
-      docData.outline.volumes = [
-        {
-          id: 'vol_test',
-          order: 1,
-          title: '第一卷',
-          arcs: [
-            {
-              id: 'arc_test',
-              order: 1,
-              title: '第一篇',
-              chapters: [
-                {
-                  id: 'cap_test',
-                  order: 1,
-                  title: '问剑峰试炼',
-                  status: 'pending',
-                  locationIds: [location.id],
-                  characterIds: [character.id],
-                },
-              ],
-            },
-          ],
-        },
-      ]
-      const save = await fetch(`/api/v2/projects/${id}/document`, {
-        method: 'PUT',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-CSRF-Token': decodeURIComponent(csrf),
-          'Idempotency-Key': crypto.randomUUID(),
-        },
-        body: JSON.stringify({
-          baseRevision: envelope.revision,
-          document: docData,
-        }),
-      })
+      const chapter = docData.outline.volumes[0]?.arcs[0]?.chapters[0]
 
       return {
-        saveStatus: save.status,
         leaderLinked: character.factionId === faction.id && faction.leaderId === character.id,
         seatLinked: location.ownerFactionId === faction.id && faction.seatPlaceId === location.id,
         mapLinked: Boolean(map),
+        outlineLinked:
+          chapter?.locationIds?.includes(location.id) && chapter?.characterIds?.includes(character.id),
       }
     }, projectId)
 
-    expect(linked.saveStatus).toBe(200)
     expect(linked.leaderLinked).toBe(true)
     expect(linked.seatLinked).toBe(true)
     expect(linked.mapLinked).toBe(true)
+    expect(linked.outlineLinked).toBe(true)
 
     await page.getByRole('link', { name: /地点/ }).click()
-    await page.reload()
-    await expect(page.getByText('1 章')).toBeVisible()
+    await page.getByRole('button', { name: /问剑峰/ }).click()
+    await expect(page.getByRole('heading', { name: '1 章' })).toBeVisible()
     await expect(page.locator('.chip').filter({ hasText: '问剑峰试炼' })).toBeVisible()
   })
   test('服务器版本更新后显示版本冲突弹窗并保留本地草稿', async ({ page }) => {

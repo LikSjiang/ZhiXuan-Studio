@@ -9,11 +9,13 @@ import ConflictDialog from './components/ConflictDialog.vue'
 import FactionsSection from './components/FactionsSection.vue'
 import LocationsSection from './components/LocationsSection.vue'
 import MasterSection from './components/MasterSection.vue'
+import OutlineSection from './components/OutlineSection.vue'
 import PowerSection from './components/PowerSection.vue'
 import SectionPlaceholder from './components/SectionPlaceholder.vue'
 import WorkbenchInspector from './components/WorkbenchInspector.vue'
 import WorkbenchSidebar from './components/WorkbenchSidebar.vue'
 import WorkbenchTopbar from './components/WorkbenchTopbar.vue'
+import WorldMapSection from './components/WorldMapSection.vue'
 import WorldSection from './components/WorldSection.vue'
 import { normalizeSection, sectionMeta } from './config/sections'
 import type { MasterOutline } from '@/typings/workbench'
@@ -150,6 +152,14 @@ async function reloadConflict() {
           />
           <LocationsSection
             v-else-if="section === 'locations' && workbench.document"
+            :document="workbench.document"
+          />
+          <WorldMapSection
+            v-else-if="section === 'map' && workbench.document"
+            :document="workbench.document"
+          />
+          <OutlineSection
+            v-else-if="section === 'outline' && workbench.document"
             :document="workbench.document"
           />
           <SectionPlaceholder

@@ -163,13 +163,9 @@ function removeLocation() {
       map.markers = map.markers.filter((id) => id !== locationId)
     })
     for (const volume of document.outline.volumes) {
-      const arcs = Array.isArray(volume.arcs) ? volume.arcs : []
-      for (const arc of arcs as Array<Record<string, unknown>>) {
-        const chapterNodes = Array.isArray(arc.chapters) ? arc.chapters : []
-        for (const chapter of chapterNodes as Array<Record<string, unknown>>) {
-          if (Array.isArray(chapter.locationIds)) {
-            chapter.locationIds = chapter.locationIds.filter((id) => id !== locationId)
-          }
+      for (const arc of volume.arcs) {
+        for (const chapter of arc.chapters) {
+          chapter.locationIds = (chapter.locationIds ?? []).filter((id) => id !== locationId)
         }
       }
     }

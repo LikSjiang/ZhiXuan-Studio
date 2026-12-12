@@ -1,6 +1,6 @@
 # 知玄工作台 · 前端
 
-Vue 3 + TypeScript + Vite + Pinia + UnoCSS。当前 v1 实现契约见 [`../docs/api/openapi.yaml`](../docs/api/openapi.yaml)；v2 目标契约见 [`../docs/api/workbench-v2.openapi.yaml`](../docs/api/workbench-v2.openapi.yaml)，开始 v2 页面开发后以 v2 契约为准。工程规范见 [`docs/开发规范/frontend.md`](../docs/开发规范/frontend.md)。
+Vue 3 + TypeScript + Vite + Pinia + UnoCSS。v2 是默认工作台，接口以 [`../docs/api/workbench-v2.openapi.yaml`](../docs/api/workbench-v2.openapi.yaml) 为准；旧版 `/legacy` 仍使用 [`../docs/api/openapi.yaml`](../docs/api/openapi.yaml)。工程规范见 [`docs/开发规范/frontend.md`](../docs/开发规范/frontend.md)。
 
 ## Recommended IDE Setup
 
@@ -119,7 +119,7 @@ src/
 ## v2 页面入口
 
 - `/projects`：v2 作品列表
-- `/workspace/:projectId/:section`：v2 工作台壳层，已接入总纲、世界观、修炼体系、人物、势力与地点
+- `/workspace/:projectId/:section`：v2 工作台壳层，已接入总纲、世界观、修炼体系、人物、势力、地点、2D 世界地图与卷/篇/章大纲
 - `/legacy`：旧版书库、编辑器和设备页面
 
-v2 页面使用 `services/http.ts` 中的 `httpV2` 客户端；旧版页面继续使用 `/api/v1`。
+v2 页面使用 `services/http.ts` 中的 `httpV2` 客户端；所有编辑统一进入 `WorkbenchDocument` 自动保存队列，旧版页面继续使用 `/api/v1`。

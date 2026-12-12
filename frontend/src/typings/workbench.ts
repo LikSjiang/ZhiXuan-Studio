@@ -147,13 +147,74 @@ export interface MapPolygon {
   points?: unknown
 }
 
+export interface MapBackground {
+  mode: 'generated' | 'image' | 'blank'
+  assetId: string | null
+}
+
+export interface MapScale {
+  width: number
+  unit: 'li' | 'light_year' | 'ten_thousand_light_years'
+}
+
+export interface MapPath {
+  id: string
+  kind: 'trade' | 'spirit_vein' | 'march' | 'teleport' | 'ascension'
+  from: string
+  to: string
+  waypoints: Array<[number, number]>
+  layerId?: string | null
+  eraId?: string | null
+}
+
 export interface WorkbenchMap extends WorkbenchEntity {
   id: string
   name: string
   parentId: string | null
+  background: MapBackground
+  scale: MapScale
+  presentation3d?: {
+    mode: 'auto' | 'globe' | 'star_disk' | 'star_sea' | 'disabled'
+  }
   layers: MapLayer[]
   markers: string[]
   polygons: MapPolygon[]
+  paths: MapPath[]
+}
+
+export interface OutlineChapter {
+  id: string
+  order: number
+  title: string
+  summary: string
+  beats: string[]
+  povCharacterId: string | null
+  locationIds: string[]
+  characterIds: string[]
+  foreshadowingIds: string[]
+  status: 'pending' | 'writing' | 'written' | 'revise'
+  wordCount: number
+  conflictLevel: number
+  notes: string
+}
+
+export interface OutlineArc {
+  id: string
+  order: number
+  title: string
+  goal: string
+  chapters: OutlineChapter[]
+}
+
+export interface OutlineVolume {
+  id: string
+  order: number
+  title: string
+  goal: string
+  antagonistId: string | null
+  climax: string
+  wordTarget: number
+  arcs: OutlineArc[]
 }
 
 export interface EraEntity extends WorkbenchEntity {
@@ -182,7 +243,7 @@ export interface WorkbenchDocument {
   eras: EraEntity[]
   timeline: WorkbenchEntity[]
   outline: {
-    volumes: WorkbenchEntity[]
+    volumes: OutlineVolume[]
   }
   foreshadowing: WorkbenchEntity[]
   glossary: WorkbenchEntity[]

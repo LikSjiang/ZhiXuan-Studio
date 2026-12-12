@@ -95,6 +95,21 @@ function removeCharacter() {
   const id = selected.value.id
   workbench.mutateDocument((document) => {
     document.characters = document.characters.filter((character) => character.id !== id)
+    document.characters.forEach((character) => {
+      character.relations = (character.relations ?? []).filter((relation) => relation.targetId !== id)
+    })
+    document.factions.forEach((faction) => {
+      if (faction.leaderId === id) faction.leaderId = null
+    })
+    document.outline.volumes.forEach((volume) => {
+      if (volume.antagonistId === id) volume.antagonistId = null
+      volume.arcs.forEach((arc) => {
+        arc.chapters.forEach((chapter) => {
+          chapter.characterIds = (chapter.characterIds ?? []).filter((characterId) => characterId !== id)
+          if (chapter.povCharacterId === id) chapter.povCharacterId = null
+        })
+      })
+    })
   })
 }
 
