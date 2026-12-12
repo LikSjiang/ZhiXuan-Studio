@@ -12,8 +12,10 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.util.List;
 
@@ -26,8 +28,8 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorEnvelope> handleApi(ApiException ex, HttpServletRequest request) {
         String requestId = RequestIds.of(request);
         ErrorEnvelope envelope = ex.retryable()
-                ? ErrorEnvelope.retryable(ex.code(), ex.getMessage(), requestId)
-                : ErrorEnvelope.of(ex.code(), ex.getMessage(), requestId);
+                ? ErrorEnvelope.retryable(ex.code(), ex.getMessage(), requestId, ex.details())
+                : ErrorEnvelope.of(ex.code(), ex.getMessage(), requestId, ex.details());
         ResponseEntity.BodyBuilder builder = ResponseEntity.status(ex.status())
                 .contentType(MediaType.APPLICATION_JSON)
                 .header(RequestIds.HEADER, requestId);
@@ -47,6 +49,14 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest()
                 .header(RequestIds.HEADER, RequestIds.of(request))
                 .body(ErrorEnvelope.of(ErrorCode.VALIDATION_ERROR, "Request validation failed", RequestIds.of(request), details));
+    }
+
+    @ExceptionHandler({MissingRequestHeaderException.class, MethodArgumentTypeMismatchException.class})
+    public ResponseEntity<ErrorEnvelope> handleBadRequest(Exception ex, HttpServletRequest request) {
+        String requestId = RequestIds.of(request);
+        return ResponseEntity.badRequest()
+                .header(RequestIds.HEADER, requestId)
+                .body(ErrorEnvelope.of(ErrorCode.VALIDATION_ERROR, "Malformed request parameter", requestId));
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)

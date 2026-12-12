@@ -18,7 +18,7 @@ const emit = defineEmits<DeviceRowEmits>()
   <article class="card row">
     <div>
       <p class="name">
-        {{ props.device.name }}
+        {{ props.device.deviceName }}
         <span v-if="props.device.current" class="tag teal">
           {{ DEVICE_LIST_CONFIG.currentLabel }}
         </span>
@@ -27,8 +27,8 @@ const emit = defineEmits<DeviceRowEmits>()
         最近活跃 {{ formatDateTime(props.device.lastSeenAt) }} · 登录于
         {{ formatDateTime(props.device.createdAt) }}
       </p>
-      <p v-if="props.device.userAgent" class="muted small mono clamp">
-        {{ props.device.userAgent }}
+      <p v-if="props.device.userAgentSummary" class="muted small mono clamp">
+        {{ props.device.userAgentSummary }}
       </p>
     </div>
     <button class="btn danger" @click="emit('revoke', props.device.deviceId)">

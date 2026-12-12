@@ -1,7 +1,6 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { authService } from '@/services/auth.service'
-import { setCsrfProvider } from '@/services/http'
 import { ApiError } from '@/services/api-error'
 import type { Device, LoginPayload, Session } from '@/typings/auth'
 
@@ -10,8 +9,6 @@ export const useAuthStore = defineStore('auth', () => {
   const devices = ref<Device[]>([])
   const ready = ref(false)
   const isAuthenticated = computed(() => session.value !== null)
-
-  setCsrfProvider(() => session.value?.csrfTokenHint ?? null)
 
   async function restore() {
     try {

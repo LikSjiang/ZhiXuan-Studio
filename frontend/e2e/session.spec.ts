@@ -14,7 +14,15 @@ interface AuthSessionBody {
 }
 
 interface DeviceListBody {
-  items: { deviceId: string; current: boolean }[]
+  items: {
+    deviceId: string
+    deviceName: string
+    name: string
+    current: boolean
+    userAgentSummary: string | null
+    userAgent: string | null
+    idleExpiresAt: string
+  }[]
 }
 
 interface ApiResult {
@@ -96,7 +104,7 @@ test.describe('API 登录会话', () => {
     expect(combined).toContain('SameSite=Strict')
     expect(combined).toContain('csrf_token=')
 
-    const session = await call('GET', '/auth/session', { cookie: 'zx_session=' + auth.session })
+    const session = await call('GET', '/auth/session', { cookie: auth.cookie })
     expect(session.status).toBe(200)
     const body = await session.json<AuthSessionBody>()
     expect(body.csrfTokenHint).toBe(auth.csrf.slice(0, 8))
@@ -137,6 +145,9 @@ test.describe('API 登录会话', () => {
     const items = (await devices.json<DeviceListBody>()).items
     const current = items.find((item) => item.current)
     expect(current).toBeTruthy()
+    expect(current?.deviceName).toBe('Revoked device')
+    expect(current?.name).toBe('Revoked device')
+    expect(current?.idleExpiresAt).toBeTruthy()
 
     const revoke = await call('DELETE', '/auth/devices/' + current?.deviceId, { cookie: auth.cookie, csrf: auth.csrf })
     expect(revoke.status).toBe(204)

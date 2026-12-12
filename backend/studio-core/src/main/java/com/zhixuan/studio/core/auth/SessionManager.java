@@ -2,12 +2,14 @@ package com.zhixuan.studio.core.auth;
 
 import com.zhixuan.studio.api.auth.model.AuthorAccount;
 import com.zhixuan.studio.api.auth.model.Session;
+import com.zhixuan.studio.api.auth.model.SessionCreated;
 import com.zhixuan.studio.api.auth.repository.SessionRepository;
 import com.zhixuan.studio.common.error.ApiException;
 import org.springframework.stereotype.Component;
 
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Comparator;
@@ -18,6 +20,7 @@ import java.util.UUID;
 public class SessionManager {
 
     private static final SecureRandom RANDOM = new SecureRandom();
+    private static final Duration ACTIVITY_WRITE_INTERVAL = Duration.ofMinutes(5);
 
     private final SessionRepository sessions;
     private final AuthProperties properties;
@@ -29,39 +32,44 @@ public class SessionManager {
         this.clock = clock;
     }
 
-    public Session create(AuthorAccount account, String deviceName, String userAgent, Instant now) {
+    public SessionCreated create(AuthorAccount account, String deviceName, String userAgent, Instant now) {
+        String sessionToken = randomToken();
+        String csrfToken = randomToken();
         Session session = new Session(
-                randomToken(),
                 UUID.randomUUID(),
                 account.id(),
                 safeDeviceName(deviceName),
-                userAgent,
-                account.passwordHash(),
+                safeUserAgent(userAgent),
+                TokenDigests.sha256(csrfToken),
                 now,
                 now,
                 now.plus(properties.idleTimeout()),
-                now.plus(properties.absoluteTimeout()),
-                randomToken()
+                now.plus(properties.absoluteTimeout())
         );
-        sessions.save(session);
-        return session;
+        sessions.create(session, TokenDigests.sha256(sessionToken));
+        return new SessionCreated(session, sessionToken, csrfToken);
     }
 
-    public Session authenticate(String sessionId) {
-        if (sessionId == null || sessionId.isBlank()) {
+    public Session authenticate(String sessionToken) {
+        if (sessionToken == null || sessionToken.isBlank()) {
             throw ApiException.unauthenticated();
         }
-        Session session = sessions.find(sessionId).orElseThrow(ApiException::unauthenticated);
+        Session session = sessions.findByTokenHash(TokenDigests.sha256(sessionToken))
+                .orElseThrow(ApiException::unauthenticated);
         Instant now = clock.instant();
         if (session.isExpired(now)) {
-            sessions.delete(session.id());
+            sessions.deleteById(session.id());
             throw ApiException.unauthenticated();
         }
+        if (now.isBefore(session.lastSeenAt().plus(ACTIVITY_WRITE_INTERVAL))) {
+            return session;
+        }
         Instant idleDeadline = now.plus(properties.idleTimeout());
-        Session refreshed = session.withActivity(now,
-                idleDeadline.isAfter(session.absoluteExpiresAt()) ? session.absoluteExpiresAt() : idleDeadline);
-        sessions.save(refreshed);
-        return refreshed;
+        Instant refreshedIdle = idleDeadline.isAfter(session.absoluteExpiresAt())
+                ? session.absoluteExpiresAt()
+                : idleDeadline;
+        sessions.updateActivity(session.id(), now, refreshedIdle);
+        return session.withActivity(now, refreshedIdle);
     }
 
     public List<Session> list(UUID userId) {
@@ -73,16 +81,16 @@ public class SessionManager {
     }
 
     public void revoke(UUID userId, UUID deviceId) {
-        boolean owned = list(userId).stream().anyMatch(session -> session.deviceId().equals(deviceId));
+        boolean owned = list(userId).stream().anyMatch(session -> session.id().equals(deviceId));
         if (!owned) {
             throw ApiException.notFound();
         }
         sessions.deleteByDevice(userId, deviceId);
     }
 
-    public void logout(String sessionId) {
-        if (sessionId != null) {
-            sessions.delete(sessionId);
+    public void logout(String sessionToken) {
+        if (sessionToken != null && !sessionToken.isBlank()) {
+            sessions.deleteByTokenHash(TokenDigests.sha256(sessionToken));
         }
     }
 
@@ -91,7 +99,15 @@ public class SessionManager {
         if (trimmed.isEmpty()) {
             return "Unnamed device";
         }
-        return trimmed.length() > 128 ? trimmed.substring(0, 128) : trimmed;
+        return truncate(trimmed, 128);
+    }
+
+    private static String safeUserAgent(String userAgent) {
+        return userAgent == null ? null : truncate(userAgent, 512);
+    }
+
+    private static String truncate(String value, int maxLength) {
+        return value.length() > maxLength ? value.substring(0, maxLength) : value;
     }
 
     private static String randomToken() {

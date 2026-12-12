@@ -3,6 +3,7 @@ package com.zhixuan.studio.core.auth;
 import com.zhixuan.studio.api.auth.model.AuthenticatedUser;
 import com.zhixuan.studio.api.auth.model.AuthorAccount;
 import com.zhixuan.studio.api.auth.model.Session;
+import com.zhixuan.studio.api.auth.model.SessionCreated;
 import com.zhixuan.studio.api.auth.model.SessionIssued;
 import com.zhixuan.studio.api.auth.repository.AuthorRepository;
 import com.zhixuan.studio.api.auth.service.AuthService;
@@ -13,8 +14,6 @@ import com.zhixuan.studio.common.error.ErrorCode;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -59,13 +58,14 @@ public class AuthServiceImpl implements AuthService {
         }
         rateLimiter.clear(remoteKey);
         WorkspaceSummary workspace = workspaces.ensureWorkspace(account.id());
-        Session session = sessions.create(account, deviceName, userAgent, now);
-        return new SessionIssued(session, account.id(), account.displayName(), workspace.id());
+        SessionCreated created = sessions.create(account, deviceName, userAgent, now);
+        return new SessionIssued(created.session(), created.sessionToken(), created.csrfToken(),
+                account.id(), account.displayName(), workspace.id());
     }
 
     @Override
-    public AuthenticatedUser authenticate(String sessionId) {
-        Session session = sessions.authenticate(sessionId);
+    public AuthenticatedUser authenticate(String sessionToken) {
+        Session session = sessions.authenticate(sessionToken);
         String displayName = authors.findDisplayNameById(session.userId()).orElse("Author");
         WorkspaceSummary workspace = workspaces.ensureWorkspace(session.userId());
         return new AuthenticatedUser(session.userId(), displayName, workspace.id(), session);
@@ -73,10 +73,10 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     public void verifyCsrf(AuthenticatedUser user, String headerToken, String cookieToken) {
-        if (headerToken == null || cookieToken == null
-                || !constantTimeEquals(headerToken, user.session().csrfToken())
-                || !constantTimeEquals(cookieToken, user.session().csrfToken())) {
-            throw new ApiException(HttpStatus.FORBIDDEN, ErrorCode.CSRF_TOKEN_MISMATCH, "CSRF token missing or mismatched");
+        if (!TokenDigests.matches(user.session().csrfTokenHash(), headerToken)
+                || !TokenDigests.matches(user.session().csrfTokenHash(), cookieToken)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, ErrorCode.CSRF_TOKEN_MISMATCH,
+                    "CSRF token missing or mismatched");
         }
     }
 
@@ -91,8 +91,8 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    public void logout(String sessionId) {
-        sessions.logout(sessionId);
+    public void logout(String sessionToken) {
+        sessions.logout(sessionToken);
     }
 
     private AuthorAccount requireAuthor() {
@@ -103,9 +103,5 @@ public class AuthServiceImpl implements AuthService {
 
     private static String normalize(String value) {
         return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
-    }
-
-    private static boolean constantTimeEquals(String left, String right) {
-        return MessageDigest.isEqual(left.getBytes(StandardCharsets.UTF_8), right.getBytes(StandardCharsets.UTF_8));
     }
 }

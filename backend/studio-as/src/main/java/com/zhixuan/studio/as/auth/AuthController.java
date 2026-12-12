@@ -5,7 +5,6 @@ import com.zhixuan.studio.api.auth.dto.AuthResponses.DeviceList;
 import com.zhixuan.studio.api.auth.dto.AuthResponses.DeviceResponse;
 import com.zhixuan.studio.api.auth.dto.AuthResponses.SessionResponse;
 import com.zhixuan.studio.api.auth.model.AuthenticatedUser;
-import com.zhixuan.studio.api.auth.model.Session;
 import com.zhixuan.studio.api.auth.model.SessionIssued;
 import com.zhixuan.studio.api.auth.service.AuthService;
 import com.zhixuan.studio.core.auth.AuthProperties;
@@ -27,7 +26,7 @@ import java.util.List;
 import java.util.UUID;
 
 @RestController
-@RequestMapping("/api/v1/auth")
+@RequestMapping({"/api/v1/auth", "/api/v2/auth"})
 public class AuthController {
 
     private final AuthService authService;
@@ -45,7 +44,7 @@ public class AuthController {
                                                  HttpServletResponse response) {
         SessionIssued issued = authService.login(
                 body.username(), body.password(), body.deviceName(), userAgent, request.getRemoteAddr());
-        writeAuthCookies(response, issued.session());
+        writeAuthCookies(response, issued);
         return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store").body(SessionResponse.from(issued));
     }
 
@@ -59,9 +58,10 @@ public class AuthController {
 
     @GetMapping("/session")
     public ResponseEntity<SessionResponse> session(HttpServletRequest request) {
+        String csrfCookie = AuthFilter.readCookie(request, properties.csrfCookieName());
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
-                .body(SessionResponse.from(AuthFilter.currentUser(request)));
+                .body(SessionResponse.from(AuthFilter.currentUser(request), csrfCookie));
     }
 
     @GetMapping("/devices")
@@ -79,10 +79,10 @@ public class AuthController {
         return ResponseEntity.noContent().build();
     }
 
-    private void writeAuthCookies(HttpServletResponse response, Session session) {
-        CookieWriter sessionCookie = new CookieWriter(properties.sessionCookieName(), session.id(),
+    private void writeAuthCookies(HttpServletResponse response, SessionIssued issued) {
+        CookieWriter sessionCookie = new CookieWriter(properties.sessionCookieName(), issued.sessionToken(),
                 properties.secureCookies(), true, "/", properties.absoluteTimeout());
-        CookieWriter csrfCookie = new CookieWriter(properties.csrfCookieName(), session.csrfToken(),
+        CookieWriter csrfCookie = new CookieWriter(properties.csrfCookieName(), issued.csrfToken(),
                 properties.secureCookies(), false, "/", properties.absoluteTimeout());
         response.addHeader(HttpHeaders.SET_COOKIE, sessionCookie.header());
         response.addHeader(HttpHeaders.SET_COOKIE, csrfCookie.header());

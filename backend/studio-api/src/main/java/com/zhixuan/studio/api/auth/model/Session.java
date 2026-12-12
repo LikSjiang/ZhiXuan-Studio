@@ -4,17 +4,15 @@ import java.time.Instant;
 import java.util.UUID;
 
 public record Session(
-        String id,
-        UUID deviceId,
+        UUID id,
         UUID userId,
         String deviceName,
         String userAgent,
-        String passwordHash,
+        byte[] csrfTokenHash,
         Instant createdAt,
         Instant lastSeenAt,
         Instant idleExpiresAt,
-        Instant absoluteExpiresAt,
-        String csrfToken
+        Instant absoluteExpiresAt
 ) {
 
     public boolean isExpired(Instant now) {
@@ -22,7 +20,7 @@ public record Session(
     }
 
     public Session withActivity(Instant seenAt, Instant newIdleExpiresAt) {
-        return new Session(id, deviceId, userId, deviceName, userAgent, passwordHash,
-                createdAt, seenAt, newIdleExpiresAt, absoluteExpiresAt, csrfToken);
+        return new Session(id, userId, deviceName, userAgent, csrfTokenHash,
+                createdAt, seenAt, newIdleExpiresAt, absoluteExpiresAt);
     }
 }

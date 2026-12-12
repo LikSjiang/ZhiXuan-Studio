@@ -4,12 +4,6 @@ import { readCookie } from '@/utils/cookies'
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? '/api/v1'
 
-let csrfProvider: () => string | null = () => null
-
-export function setCsrfProvider(provider: () => string | null) {
-  csrfProvider = provider
-}
-
 async function parseError(response: Response): Promise<ApiError> {
   let code = 'INTERNAL_ERROR'
   let message = 'HTTP ' + response.status
@@ -34,8 +28,9 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     headers.set('Content-Type', 'application/json')
   }
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-    const token = csrfProvider() ?? readCookie('csrf_token')
+    const token = readCookie('csrf_token')
     if (token) headers.set('X-CSRF-Token', token)
+    if (!headers.has('Idempotency-Key')) headers.set('Idempotency-Key', crypto.randomUUID())
   }
   const requestId = crypto.randomUUID()
   headers.set('X-Request-Id', requestId)

@@ -3,14 +3,14 @@
 | 项目     | 内容                                               |
 | -------- | -------------------------------------------------- |
 | 适用范围 | Vue 前端、Spring Boot 后端、OpenAPI 契约和真实联调 |
-| 契约文件 | `docs/api/openapi.yaml`                            |
-| API 前缀 | `/api/v1`                                          |
+| 契约文件 | v1：`docs/api/openapi.yaml`；v2：`docs/api/workbench-v2.openapi.yaml` |
+| API 前缀 | v1：`/api/v1`；v2：`/api/v2`                       |
 | 认证     | HttpOnly 会话 Cookie + CSRF 双提交                 |
 | 规范级别 | 必须 / 应当 / 可以 / 禁止                          |
 
 ## 1. 单一事实来源
 
-`docs/api/openapi.yaml` 是前后端接口的唯一事实来源。
+当前 v1 实现以 `docs/api/openapi.yaml` 为唯一事实来源；v2 编码开始后以 `docs/api/workbench-v2.openapi.yaml` 为唯一事实来源。两个 API 版本不得混用字段。
 
 - 路径、方法、Header、字段名、类型、必填性、空值语义、状态码、错误码和示例必须写入 OpenAPI。
 - 代码与契约不一致时，必须先确认契约是否是期望行为；不得通过“前端兼容一下”或“后端兼容一下”掩盖。

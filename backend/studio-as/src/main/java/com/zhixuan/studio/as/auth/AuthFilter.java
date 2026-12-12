@@ -29,7 +29,10 @@ public class AuthFilter extends OncePerRequestFilter {
     public static final String CURRENT_USER = AuthFilter.class.getName() + ".currentUser";
     public static final String CURRENT_PRINCIPAL = AuthFilter.class.getName() + ".currentPrincipal";
     private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS");
-    private static final Set<String> PUBLIC_PATHS = Set.of("/api/v1/auth/login", "/api/v1/auth/logout");
+    private static final Set<String> PUBLIC_PATHS = Set.of(
+            "/api/v1/auth/login", "/api/v1/auth/logout",
+            "/api/v2/auth/login", "/api/v2/auth/logout"
+    );
 
     private final AuthService authService;
     private final AuthProperties properties;
@@ -79,7 +82,7 @@ public class AuthFilter extends OncePerRequestFilter {
         response.setStatus(ex.status().value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
-        ErrorEnvelope envelope = ErrorEnvelope.of(ex.code(), ex.getMessage(), RequestIds.of(request));
+        ErrorEnvelope envelope = ErrorEnvelope.of(ex.code(), ex.getMessage(), RequestIds.of(request), ex.details());
         objectMapper.writeValue(response.getOutputStream(), envelope);
     }
 

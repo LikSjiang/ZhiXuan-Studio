@@ -1,6 +1,6 @@
 # 后端架构
 
-后端是 Spring Boot 4.2 / Java 21 的**模块化单体**。技术栈保持 `JdbcClient + Flyway + PostgreSQL`，使用自定义 `AuthFilter` 与内存会话；没有引入 MyBatis-Plus、Mapper XML 或 Quartz。工程规范见 [`docs/开发规范/backend.md`](../docs/开发规范/backend.md)。
+后端是 Spring Boot 4.2 / Java 21 的**模块化单体**。技术栈保持 `JdbcClient + Flyway + PostgreSQL`，使用自定义 `AuthFilter` 与 PostgreSQL 持久会话；没有引入 MyBatis-Plus、Mapper XML 或 Quartz。工程规范见 [`docs/开发规范/backend.md`](../docs/开发规范/backend.md)。
 
 ## 模块与职责
 
@@ -39,7 +39,8 @@ com.zhixuan.studio.runtime.<area>           启动、CLI、Runner
 
 当前领域：
 
-- `auth`：作者账号、登录编排、会话、CSRF、设备撤销、失败限速
+- `auth`：作者账号、登录编排、PostgreSQL 持久会话、CSRF、设备撤销、失败限速
+- `workbench`：v2 作品元数据、JSONB 文档、乐观锁、幂等命令
 - `book`：书籍列表、新建、详情与工作区隔离
 - `workspace`：工作区查询与首次创建
 
@@ -54,11 +55,11 @@ com.zhixuan.studio.runtime.<area>           启动、CLI、Runner
 ## 认证基础设施
 
 - `AuthProperties`、`AuthConfiguration`、`PasswordHasher` 位于 `studio-core.auth`。
-- `SessionManager` 负责会话创建、滑动过期、绝对过期、过期删除和设备撤销。
+- `SessionManager` 负责会话创建、滑动过期、绝对过期、过期删除和设备撤销；会话原文只存在于 Cookie，数据库保存 SHA-256 哈希。
 - `LoginRateLimiter` 负责失败窗口与 `RATE_LIMITED`。
-- `AuthServiceImpl` 只编排登录、CSRF 校验和结果组装。
+- `AuthServiceImpl` 只编排登录、CSRF 校验和结果组装；CSRF 通过提交值与数据库中的 token 哈希比对。
 - `AuthFilter` 同时写入 `AuthenticatedUser` 与 `CurrentUser`；业务 Controller 通过 `CurrentUsers.require(request)` 读取当前用户。
-- `SessionIssued` 包含 `workspaceId`，登录响应仍保持原 HTTP JSON 契约。
+- `SessionIssued` 包含原始会话 token、CSRF token、`workspaceId` 和作者信息，仅用于登录响应写 Cookie；普通仓库查询不会返回 token 原文。
 
 ## 常用命令
 
@@ -89,5 +90,6 @@ java -jar studio-runtime/target/studio-0.0.1-SNAPSHOT.jar --reset-password=autho
 ## 当前边界
 
 - HTTP API、错误 envelope、OpenAPI 契约和数据库结构未因模块拆分改变。
-- 会话仍为进程内存储，重启即失效；多实例部署前替换为 PostgreSQL 会话表。
+- 会话已持久化到 `auth_session`；token 和 CSRF 仅保存哈希，滑动续期最多每 5 分钟写一次。
+- v2 作品与文档 API 已落地 `/api/v2`，v1 书库与认证接口在过渡期继续保留。
 - `studio-task` 暂不创建；离线同步、备份等定时任务落地后再新增。

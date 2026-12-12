@@ -1,6 +1,6 @@
 # 知玄工作台 · 前端
 
-Vue 3 + TypeScript + Vite + Pinia + UnoCSS，接口契约见 `../docs/api/openapi.yaml`。工程规范见 [`docs/开发规范/frontend.md`](../docs/开发规范/frontend.md)。
+Vue 3 + TypeScript + Vite + Pinia + UnoCSS。当前 v1 实现契约见 [`../docs/api/openapi.yaml`](../docs/api/openapi.yaml)；v2 目标契约见 [`../docs/api/workbench-v2.openapi.yaml`](../docs/api/workbench-v2.openapi.yaml)，开始 v2 页面开发后以 v2 契约为准。工程规范见 [`docs/开发规范/frontend.md`](../docs/开发规范/frontend.md)。
 
 ## Recommended IDE Setup
 

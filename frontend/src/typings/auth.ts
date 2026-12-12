@@ -1,18 +1,20 @@
 export interface Session {
-  userId: string
+  authorId: string
   displayName: string
+  deviceId: string
   csrfTokenHint: string
-  expiresAt: string
+  idleExpiresAt: string
   absoluteExpiresAt: string
 }
 
 export interface Device {
   deviceId: string
-  name: string
+  deviceName: string
+  current: boolean
+  userAgentSummary: string | null
   createdAt: string
   lastSeenAt: string
-  current: boolean
-  userAgent: string | null
+  idleExpiresAt: string
 }
 
 export interface LoginPayload {

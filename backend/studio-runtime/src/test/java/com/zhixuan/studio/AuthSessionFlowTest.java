@@ -64,11 +64,13 @@ class AuthSessionFlowTest {
     void loginIssuesCookiesAndSessionEndpointReturnsUser() {
         LoginResult login = login("Chrome on Windows");
         client.get().uri("/api/v1/auth/session")
-                .header(HttpHeaders.COOKIE, "zx_session=" + login.session())
+                .header(HttpHeaders.COOKIE, "zx_session=" + login.session() + "; csrf_token=" + login.csrf())
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
                 .jsonPath("$.csrfTokenHint").isEqualTo(login.csrf().substring(0, 8))
+                .jsonPath("$.userId").isNotEmpty()
+                .jsonPath("$.expiresAt").isNotEmpty()
                 .jsonPath("$.displayName").isNotEmpty();
     }
 
@@ -146,7 +148,7 @@ class AuthSessionFlowTest {
                 .expectStatus().isNoContent();
 
         client.get().uri("/api/v1/auth/session")
-                .header(HttpHeaders.COOKIE, "zx_session=" + login.session())
+                .header(HttpHeaders.COOKIE, "zx_session=" + login.session() + "; csrf_token=" + login.csrf())
                 .exchange()
                 .expectStatus().isUnauthorized();
     }
@@ -165,7 +167,7 @@ class AuthSessionFlowTest {
         assertThat(login.headers().getOrEmpty(HttpHeaders.SET_COOKIE)).isNotEmpty();
 
         client.get().uri("/api/v1/auth/session")
-                .header(HttpHeaders.COOKIE, "zx_session=" + login.session())
+                .header(HttpHeaders.COOKIE, "zx_session=" + login.session() + "; csrf_token=" + login.csrf())
                 .exchange()
                 .expectStatus().isUnauthorized();
     }

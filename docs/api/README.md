@@ -1,0 +1,43 @@
+# API 契约状态
+
+| 文件 | 状态 | 用途 |
+| --- | --- | --- |
+| [`openapi.yaml`](./openapi.yaml) | 当前实现，v1 | 现有登录、书籍、编辑器、时间线、AI、备份等接口的过渡实现 |
+| [`workbench-v2.openapi.yaml`](./workbench-v2.openapi.yaml) | v2 第一阶段已实现 | 已实现 v2 认证/设备、项目 CRUD、文档读取/保存、幂等与乐观锁；其余路径仍为草案 |
+
+## 使用规则
+
+1. 修改现有 v1 代码时，继续以 `openapi.yaml` 中已实现接口为准。
+2. 开始 v2 编码前，先评审并定稿 `workbench-v2.openapi.yaml`。
+3. v2 实现开始后，新接口以 `/api/v2` 和 `workbench-v2.openapi.yaml` 为唯一事实来源。
+4. v1 与 v2 过渡期内不得把两套接口的字段混用。
+5. v2 完成切换并删除 v1 后，再将 v2 契约重命名为 `openapi.yaml`，同步更新工程规范和 README。
+
+## v2 关联文档
+
+- [技术方案](../技术方案/自托管工作台-v2技术方案.md)
+- [数据模型](../技术方案/自托管工作台-v2数据模型.md)
+
+> v2 目前是设计与契约交付，不代表接口、数据库迁移或部署已经完成。
+
+## v2 契约变更记录
+
+- 2026-12-12：初版 v2 草案。
+- 2026-12-12：世界地图调整为多尺度地图树；新增地图单位、`parentId`、地点 `childMapId/eraIds`、跨图 `ascension` 通道和 `presentation3d`；Three.js 3D 漫游保持纯前端只读实现，不新增后端接口。
+## v2 第一阶段实现状态
+
+已实现：
+
+- `/api/v2/auth/*` 登录、会话、设备撤销与登出
+- `/api/v2/projects` 列表、创建、详情、元数据更新、软归档
+- `/api/v2/projects/{projectId}/document` 读取与 `baseRevision` 乐观锁保存
+- `X-CSRF-Token` 完整 Cookie 双提交
+- `Idempotency-Key` 写操作重放保护
+- 文档结构、实体 ID、地图树和 8 MiB 上限校验
+
+尚未实现：
+
+- 快照、导入导出、一致性检查
+- 地图资源上传
+- 生产 Compose/HTTPS/备份
+- 鉴权与导入恢复的安全专项复核

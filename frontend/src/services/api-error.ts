@@ -1,4 +1,4 @@
-import type { ValidationIssue } from '@/typings/api'
+import type { ErrorDetails } from '@/typings/api'
 
 export class ApiError extends Error {
   constructor(
@@ -6,7 +6,7 @@ export class ApiError extends Error {
     readonly code: string,
     message: string,
     readonly requestId: string,
-    readonly details?: ValidationIssue[],
+    readonly details?: ErrorDetails,
   ) {
     super(message)
     this.name = 'ApiError'

@@ -1,6 +1,6 @@
 # 知玄创作工作台
 
-私有、自托管、单作者、多书籍的写作工作台。需求与技术决策见 `docs/`，接口契约以 `docs/api/openapi.yaml` 为唯一来源。
+私有、自托管、单作者的创作工作台。当前代码接口以 `docs/api/openapi.yaml`（v1）为准；面向“作家助手”协作的设定与结构工作台 v2 正处于方案评审阶段，目标契约见 `docs/api/workbench-v2.openapi.yaml`。
 
 ## 目录
 
@@ -10,14 +10,16 @@
 | `backend/README.md`     | 后端模块职责、依赖方向、类放置规则与常用命令                                            |
 | `frontend/`             | Vue 3 + TypeScript + Vite + Pinia + UnoCSS 前端，Playwright 端到端测试                  |
 | `docs/开发规范/`        | 前后端工程规范、依赖边界、接口协作和 MR 门禁                                            |
-| `docs/api/openapi.yaml` | API 契约（OpenAPI 3.1）                                                                 |
+| `docs/api/openapi.yaml` | 当前实现 API 契约（OpenAPI 3.1，v1）                                                   |
+| `docs/api/workbench-v2.openapi.yaml` | 自托管工作台 v2 目标 API 契约（评审草案，尚未实现）                         |
+| `docs/api/README.md`    | v1/v2 契约状态与使用规则                                                                 |
 | `docs/技术方案/`        | 技术实施方案                                                                            |
 | `docs/原型/`            | 高保真可点击原型                                                                        |
 | `scripts/`              | 初始化数据库、启动前后端、运行端到端测试                                                |
 
 ## 环境
 
-- JDK 21、Node.js 24、PostgreSQL 16+（本机已验证 18）
+- JDK 21、Node.js 24、PostgreSQL 16+（本机 Docker 已验证 16.16）
 - 不依赖 Docker；测试直接使用本机 PostgreSQL 的独立库 `zhixuan_test`
 
 ## 首次初始化
@@ -36,22 +38,25 @@ pwsh ./scripts/dev-backend.ps1
 pwsh ./scripts/dev-frontend.ps1
 ```
 
-## 登录会话骨架（已实现）
+## 登录会话与 v2 工作台 API（已实现）
 
-- `POST /api/v1/auth/login`：Argon2id 校验，下发 `zx_session`（HttpOnly、SameSite=Strict）与 `csrf_token` cookie；失败不区分用户名/密码，按来源限速 5 次 / 15 分钟
-- `GET /api/v1/auth/session`：返回作者与滑动过期时间（7 天滑动、30 天绝对）
-- `GET /api/v1/auth/devices`、`DELETE /api/v1/auth/devices/{deviceId}`：按设备查看与撤销，撤销即时失效
-- `POST /api/v1/auth/logout`：清除会话与 cookie
+- `POST /api/v1/auth/login`、`POST /api/v2/auth/login`：Argon2id 校验，下发 `zx_session`（HttpOnly、SameSite=Strict）与 `csrf_token` cookie；失败不区分用户名/密码，按来源限速 5 次 / 15 分钟
+- `GET /api/v1/auth/session`、`GET /api/v2/auth/session`：返回作者与滑动过期时间（7 天滑动、30 天绝对）
+- `GET /api/v1/auth/devices`、`DELETE /api/v1/auth/devices/{deviceId}`：按设备查看与撤销，撤销即时失效；v2 同路径规则一致
+- `POST /api/v1/auth/logout`、`POST /api/v2/auth/logout`：清除会话与 cookie
 - 所有写操作必须携带 `X-CSRF-Token`，与 `csrf_token` cookie 双提交一致，否则 `403 CSRF_TOKEN_MISMATCH`
 - `GET /api/v1/books`、`POST /api/v1/books`、`GET /api/v1/books/{bookId}`：书籍隔离骨架；跨工作区或不存在统一 `404 NOT_FOUND`
+- `GET/POST /api/v2/projects`、`GET/PATCH/DELETE /api/v2/projects/{projectId}`：v2 作品列表、创建、元数据、软归档
+- `GET/PUT /api/v2/projects/{projectId}/document`：JSONB 工作台文档读取与 `baseRevision` 乐观锁保存
+- v2 写操作要求 `X-CSRF-Token` 与 `Idempotency-Key`；跨工作区访问统一 `404 NOT_FOUND`
 - 口令恢复：停服务后在 `backend/` 执行 `java -jar studio-runtime/target/studio-0.0.1-SNAPSHOT.jar --reset-password=author`
 
-当前会话保存在服务端内存中（重启即失效，安全兜底）；多实例部署前需替换为加密的 PostgreSQL 会话表。
+会话持久化在 PostgreSQL `auth_session` 表中，数据库只保存 token 的 SHA-256 哈希；服务重启后会话仍有效，登出和设备撤销会立即删除对应会话。
 
 ## 测试
 
 ```powershell
-# 后端集成测试（真实 PostgreSQL，覆盖登录/会话/CSRF/设备撤销/限速/书籍隔离）
+# 后端集成测试（真实 PostgreSQL，覆盖持久会话、CSRF、幂等、作品/文档乐观锁、设备撤销、限速与书籍隔离）
 cd ./backend; ./mvnw.cmd clean test
 
 # 前端类型检查与构建
@@ -61,13 +66,13 @@ cd ./frontend; npm run build
 pwsh ./scripts/e2e.ps1
 ```
 
-端到端用例覆盖：未登录 401、错误口令、cookie 属性、CSRF 缺失 403 与带齐成功、跨书 404、设备撤销后会话失效、登出、浏览器登录到设备页再退出。
+端到端用例覆盖：未登录 401、错误口令、cookie 属性、CSRF 缺失 403 与带齐成功、跨书 404、设备撤销后会话失效、登出、浏览器登录到设备页再退出。v2 后端集成测试额外覆盖作品创建、文档保存、版本冲突、幂等重放、归档拒绝写入与文档结构校验。
 
 ## 技术约束
 
 - Spring Boot 4 使用 Jackson 3（`tools.jackson.*`），接口 DTO 直接使用 record
 - Argon2id 依赖 `spring-security-crypto` + `bcprov-jdk18on`，未引入 Spring Security 过滤链
-- 会话当前为进程内存储：重启即失效（安全兜底），多实例前替换为加密的 PostgreSQL 会话表
+- 会话持久化在 PostgreSQL：服务端只保存 token/CSRF 哈希，滑动续期最多每 5 分钟写一次数据库
 
 ## 配置项
 

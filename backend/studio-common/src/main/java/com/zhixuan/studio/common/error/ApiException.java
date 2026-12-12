@@ -7,16 +7,26 @@ public class ApiException extends RuntimeException {
     private final HttpStatus status;
     private final ErrorCode code;
     private final boolean retryable;
+    private final Object details;
 
     public ApiException(HttpStatus status, ErrorCode code, String message) {
-        this(status, code, message, false);
+        this(status, code, message, false, null);
     }
 
     public ApiException(HttpStatus status, ErrorCode code, String message, boolean retryable) {
+        this(status, code, message, retryable, null);
+    }
+
+    public ApiException(HttpStatus status, ErrorCode code, String message, Object details) {
+        this(status, code, message, false, details);
+    }
+
+    public ApiException(HttpStatus status, ErrorCode code, String message, boolean retryable, Object details) {
         super(message);
         this.status = status;
         this.code = code;
         this.retryable = retryable;
+        this.details = details;
     }
 
     public HttpStatus status() {
@@ -29,6 +39,10 @@ public class ApiException extends RuntimeException {
 
     public boolean retryable() {
         return retryable;
+    }
+
+    public Object details() {
+        return details;
     }
 
     public static ApiException unauthenticated() {
