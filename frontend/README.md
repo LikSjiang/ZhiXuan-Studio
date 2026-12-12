@@ -116,3 +116,10 @@ src/
 - UnoCSS 颜色必须使用 `brand / ink / muted / surface / line` 或设计令牌变量。
 
 `offline` 是前端产品名称，对应后端规划中的 `sync` 模块；两者当前均未接入离线同步实现。
+## v2 页面入口
+
+- `/projects`：v2 作品列表
+- `/workspace/:projectId/:section`：v2 工作台壳层
+- `/legacy`：旧版书库、编辑器和设备页面
+
+v2 页面使用 `services/http.ts` 中的 `httpV2` 客户端；旧版页面继续使用 `/api/v1`。

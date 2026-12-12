@@ -53,6 +53,13 @@ pwsh ./scripts/dev-frontend.ps1
 
 会话持久化在 PostgreSQL `auth_session` 表中，数据库只保存 token 的 SHA-256 哈希；服务重启后会话仍有效，登出和设备撤销会立即删除对应会话。
 
+## v2 前端工作台（已实现）
+
+- `/projects`：作品列表、新建作品、进入工作台；旧版入口保留在 `/legacy`
+- `/workspace/:projectId/:section`：三栏工作台壳层
+- 总纲页已接入自动保存：800ms 防抖、单保存串行、失败重试状态
+- 版本冲突弹窗会保留浏览器冲突草稿，并支持下载草稿或重新加载服务器版本
+- v2 前端请求使用 `/api/v2`，写操作自动发送完整 CSRF Cookie 与 `Idempotency-Key`
 ## 测试
 
 ```powershell

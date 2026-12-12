@@ -25,7 +25,7 @@ export function useLogin() {
         deviceName: deviceName.value,
       })
       const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : null
-      await router.replace(redirect ?? { name: ROUTE_NAMES.books })
+      await router.replace(redirect ?? { name: ROUTE_NAMES.projects })
     } catch (caught) {
       if (caught instanceof ApiError) {
         error.value =

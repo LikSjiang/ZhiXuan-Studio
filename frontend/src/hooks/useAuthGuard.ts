@@ -15,7 +15,7 @@ export function useAuthGuard(): NavigationGuard {
     }
     if (to.meta.public) {
       return auth.isAuthenticated && to.name === ROUTE_NAMES.login
-        ? { name: ROUTE_NAMES.books }
+        ? { name: ROUTE_NAMES.projects }
         : true
     }
     if (!auth.isAuthenticated) {

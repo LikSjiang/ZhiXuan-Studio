@@ -10,6 +10,20 @@ export const routes: readonly RouteRecordRaw[] = [
   },
   {
     path: '/',
+    redirect: { name: ROUTE_NAMES.projects },
+  },
+  {
+    path: '/projects',
+    name: ROUTE_NAMES.projects,
+    component: () => import('@/pages/projects-v2/index.vue'),
+  },
+  {
+    path: '/workspace/:projectId/:section?',
+    name: ROUTE_NAMES.workspace,
+    component: () => import('@/pages/workspace-v2/index.vue'),
+  },
+  {
+    path: '/legacy',
     component: () => import('@/components/layout/WorkspaceLayout.vue'),
     children: [
       {
@@ -49,5 +63,5 @@ export const routes: readonly RouteRecordRaw[] = [
       },
     ],
   },
-  { path: '/:pathMatch(.*)*', redirect: { name: ROUTE_NAMES.books } },
+  { path: '/:pathMatch(.*)*', redirect: { name: ROUTE_NAMES.projects } },
 ]

@@ -2,7 +2,8 @@ import { ApiError } from './api-error'
 import type { ErrorEnvelope } from '@/typings/api'
 import { readCookie } from '@/utils/cookies'
 
-const API_BASE = import.meta.env.VITE_API_BASE ?? '/api/v1'
+const API_V1_BASE = import.meta.env.VITE_API_BASE ?? '/api/v1'
+const API_V2_BASE = import.meta.env.VITE_API_V2_BASE ?? '/api/v2'
 
 async function parseError(response: Response): Promise<ApiError> {
   let code = 'INTERNAL_ERROR'
@@ -21,7 +22,7 @@ async function parseError(response: Response): Promise<ApiError> {
   return new ApiError(response.status, code, message, requestId, details)
 }
 
-export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function performRequest<T>(baseUrl: string, path: string, init: RequestInit = {}): Promise<T> {
   const method = (init.method ?? 'GET').toUpperCase()
   const headers = new Headers(init.headers)
   if (init.body !== undefined && !headers.has('Content-Type')) {
@@ -32,10 +33,9 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     if (token) headers.set('X-CSRF-Token', token)
     if (!headers.has('Idempotency-Key')) headers.set('Idempotency-Key', crypto.randomUUID())
   }
-  const requestId = crypto.randomUUID()
-  headers.set('X-Request-Id', requestId)
+  headers.set('X-Request-Id', crypto.randomUUID())
 
-  const response = await fetch(API_BASE + path, {
+  const response = await fetch(baseUrl + path, {
     ...init,
     method,
     headers,
@@ -46,12 +46,42 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   return (await response.json()) as T
 }
 
-export const http = {
-  get: <T>(path: string) => request<T>(path),
-  post: <T>(path: string, body?: unknown) =>
-    request<T>(path, {
-      method: 'POST',
-      body: body === undefined ? undefined : JSON.stringify(body),
-    }),
-  delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
+export interface HttpClient {
+  request: <T>(path: string, init?: RequestInit) => Promise<T>
+  get: <T>(path: string) => Promise<T>
+  post: <T>(path: string, body?: unknown) => Promise<T>
+  put: <T>(path: string, body?: unknown) => Promise<T>
+  patch: <T>(path: string, body?: unknown) => Promise<T>
+  delete: <T>(path: string) => Promise<T>
+}
+
+function createHttpClient(baseUrl: string): HttpClient {
+  const request = <T>(path: string, init: RequestInit = {}) => performRequest<T>(baseUrl, path, init)
+  return {
+    request,
+    get: <T>(path: string) => request<T>(path),
+    post: <T>(path: string, body?: unknown) =>
+      request<T>(path, {
+        method: 'POST',
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
+    put: <T>(path: string, body?: unknown) =>
+      request<T>(path, {
+        method: 'PUT',
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
+    patch: <T>(path: string, body?: unknown) =>
+      request<T>(path, {
+        method: 'PATCH',
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
+    delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
+  }
+}
+
+export const http = createHttpClient(API_V1_BASE)
+export const httpV2 = createHttpClient(API_V2_BASE)
+
+export function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return http.request<T>(path, init)
 }
