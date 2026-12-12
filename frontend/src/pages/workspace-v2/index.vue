@@ -4,12 +4,15 @@ import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ROUTE_NAMES } from '@/constants/routes'
 import { useAuthStore } from '@/models/auth'
 import { useWorkbenchStore } from '@/models/workbench'
+import CharactersSection from './components/CharactersSection.vue'
 import ConflictDialog from './components/ConflictDialog.vue'
 import MasterSection from './components/MasterSection.vue'
+import PowerSection from './components/PowerSection.vue'
 import SectionPlaceholder from './components/SectionPlaceholder.vue'
 import WorkbenchInspector from './components/WorkbenchInspector.vue'
 import WorkbenchSidebar from './components/WorkbenchSidebar.vue'
 import WorkbenchTopbar from './components/WorkbenchTopbar.vue'
+import WorldSection from './components/WorldSection.vue'
 import { normalizeSection, sectionMeta } from './config/sections'
 import type { MasterOutline } from '@/typings/workbench'
 
@@ -122,10 +125,22 @@ async function reloadConflict() {
             <button class="btn primary" type="button" @click="backToProjects">返回作品列表</button>
           </div>
           <MasterSection
-            v-else-if="section === 'master' && workbench.document"
+            v-if="section === 'master' && workbench.document"
             :project="workbench.project"
             :document="workbench.document"
             @update="updateMaster"
+          />
+          <WorldSection
+            v-else-if="section === 'world' && workbench.document"
+            :document="workbench.document"
+          />
+          <PowerSection
+            v-else-if="section === 'power' && workbench.document"
+            :document="workbench.document"
+          />
+          <CharactersSection
+            v-else-if="section === 'characters' && workbench.document"
+            :document="workbench.document"
           />
           <SectionPlaceholder
             v-else

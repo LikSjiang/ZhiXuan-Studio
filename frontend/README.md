@@ -119,7 +119,7 @@ src/
 ## v2 页面入口
 
 - `/projects`：v2 作品列表
-- `/workspace/:projectId/:section`：v2 工作台壳层
+- `/workspace/:projectId/:section`：v2 工作台壳层，已接入总纲、世界观、修炼体系与人物
 - `/legacy`：旧版书库、编辑器和设备页面
 
 v2 页面使用 `services/http.ts` 中的 `httpV2` 客户端；旧版页面继续使用 `/api/v1`。

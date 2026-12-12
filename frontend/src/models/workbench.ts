@@ -87,6 +87,12 @@ export const useWorkbenchStore = defineStore('workbench-v2', () => {
     }
   }
 
+  function mutateDocument(mutator: (value: WorkbenchDocument) => void): boolean {
+    if (!document.value || saveState.value === 'conflict') return false
+    mutator(document.value)
+    scheduleSave()
+    return true
+  }
   function updateMasterField(field: keyof MasterOutline, value: string) {
     if (!document.value) return
     document.value.master[field] = value
@@ -221,6 +227,7 @@ export const useWorkbenchStore = defineStore('workbench-v2', () => {
     conflictDraft,
     hasConflict,
     load,
+    mutateDocument,
     updateMasterField,
     saveNow,
     retrySave,

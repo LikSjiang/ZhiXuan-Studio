@@ -37,6 +37,38 @@ test.describe('v2 工作台', () => {
     await expect(page.getByLabel('一句话故事')).toHaveValue(logline)
   })
 
+  test('世界观、修炼体系和人物可持续编辑并自动保存', async ({ page }) => {
+    await login(page)
+    await createProject(page, `E2E 设定库 ${Date.now()}`)
+
+    await page.getByRole('link', { name: /世界观/ }).click()
+    await expect(page.getByRole('heading', { name: '让世界的规则先站得住' })).toBeVisible()
+    await page.getByRole('button', { name: '+ 新建设定' }).click()
+    await page.getByLabel('标题').fill('灵潮下行')
+    await page.getByLabel('内容').fill('天地灵气每百年退潮一次，旧有秘境逐渐闭合。')
+    await expect(page.getByText('待保存')).toBeVisible()
+    await expect(page.getByText('已保存')).toBeVisible({ timeout: 8_000 })
+
+    await page.getByRole('link', { name: /修炼体系/ }).click()
+    await page.getByRole('button', { name: '+ 新增境界' }).click()
+    await page.getByLabel('境界名').fill('炼气')
+    await expect(page.getByText('待保存')).toBeVisible()
+    await expect(page.getByText('已保存')).toBeVisible({ timeout: 8_000 })
+
+    await page.getByRole('link', { name: /人物/ }).click()
+    await page.getByRole('button', { name: '+ 新建人物' }).click()
+    await page.getByLabel('姓名').fill('林砚')
+    await page.getByLabel('目标').fill('寻找师父留下的断剑来历。')
+    await expect(page.getByText('待保存')).toBeVisible()
+    await expect(page.getByText('已保存')).toBeVisible({ timeout: 8_000 })
+
+    await page.reload()
+    await expect(page.getByLabel('姓名')).toHaveValue('林砚')
+    await page.getByRole('link', { name: /世界观/ }).click()
+    await expect(page.getByRole('button', { name: /灵潮下行/ })).toBeVisible()
+    await page.getByRole('link', { name: /修炼体系/ }).click()
+    await expect(page.getByLabel('境界名')).toHaveValue('炼气')
+  })
   test('服务器版本更新后显示版本冲突弹窗并保留本地草稿', async ({ page }) => {
     await login(page)
     await createProject(page, `E2E 冲突 ${Date.now()}`)

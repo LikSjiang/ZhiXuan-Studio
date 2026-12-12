@@ -37,21 +37,85 @@ export type WorkbenchEntity = Record<string, unknown> & {
   title?: string
 }
 
+export interface WorldRule extends WorkbenchEntity {
+  id: string
+  title: string
+  category: string
+  content: string
+  tags: string[]
+}
+
+export interface PowerLevel extends WorkbenchEntity {
+  id: string
+  order: number
+  name: string
+  subStages: string[]
+  lifespan: string
+  signature: string
+  bottleneck: string
+  rarity: string
+}
+
+export interface PowerBranch extends WorkbenchEntity {
+  id: string
+  name: string
+  mapping: string
+}
+
+export interface PowerResource extends WorkbenchEntity {
+  id: string
+  category: string
+  tiers: string[]
+  note: string
+}
+
+export interface PowerTrackEntry {
+  chapterId: string
+  levelId: string
+  note: string
+}
+
+export interface CharacterRelation {
+  targetId: string
+  type: string
+  intensity: number
+  note: string
+}
+
+export interface Character extends WorkbenchEntity {
+  id: string
+  name: string
+  aliases: string[]
+  role: string
+  factionId: string | null
+  originPlaceId: string | null
+  appearance: string
+  personality: string
+  goal: string
+  secret: string
+  powerTrack: PowerTrackEntry[]
+  relations: CharacterRelation[]
+  firstChapterId: string | null
+  status: string
+  tags: string[]
+  notes: string
+}
+
 export interface WorkbenchDocument {
   meta: {
     schemaVersion: number
   }
   master: MasterOutline
-  world: WorkbenchEntity[]
+  world: WorldRule[]
   powerSystem: {
     mainLine: {
       name: string
-      levels: WorkbenchEntity[]
+      levels: PowerLevel[]
     }
-    branches: WorkbenchEntity[]
-    resources: WorkbenchEntity[]
+    branches: PowerBranch[]
+    resources: PowerResource[]
   }
-  characters: WorkbenchEntity[]
+  characters: Character[]
   factions: WorkbenchEntity[]
   locations: WorkbenchEntity[]
   maps: WorkbenchEntity[]
