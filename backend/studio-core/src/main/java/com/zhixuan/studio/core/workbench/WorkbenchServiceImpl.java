@@ -1,6 +1,9 @@
 package com.zhixuan.studio.core.workbench;
 
 import com.zhixuan.studio.api.auth.model.AuthenticatedUser;
+import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.ConsistencyCheckRequest;
+import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.ConsistencyCheckResponse;
+import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.ConsistencyIssue;
 import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.CreateProjectRequest;
 import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.ProjectListResponse;
 import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.SaveWorkbenchDocumentRequest;
@@ -18,6 +21,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -29,15 +34,18 @@ public class WorkbenchServiceImpl implements WorkbenchService {
     private final WorkbenchRepository repository;
     private final DefaultWorkbenchDocumentFactory documents;
     private final WorkbenchDocumentValidator validator;
+    private final WorkbenchConsistencyChecker consistencyChecker;
     private final IdempotencyService idempotency;
 
     public WorkbenchServiceImpl(WorkbenchRepository repository,
                                 DefaultWorkbenchDocumentFactory documents,
                                 WorkbenchDocumentValidator validator,
+                                WorkbenchConsistencyChecker consistencyChecker,
                                 IdempotencyService idempotency) {
         this.repository = repository;
         this.documents = documents;
         this.validator = validator;
+        this.consistencyChecker = consistencyChecker;
         this.idempotency = idempotency;
     }
 
@@ -118,6 +126,23 @@ public class WorkbenchServiceImpl implements WorkbenchService {
                     user.workspaceId(), projectId, request.baseRevision(), request.document(), payloadBytes);
             return new SaveWorkbenchDocumentResponse(project.id(), project.revision(), project.updatedAt());
         }, SaveWorkbenchDocumentResponse.class);
+    }
+
+    @Override
+    public ConsistencyCheckResponse checkConsistency(AuthenticatedUser user, UUID projectId,
+                                                     ConsistencyCheckRequest request) {
+        WorkbenchDocumentState state = repository.findDocument(user.workspaceId(), projectId)
+                .orElseThrow(ApiException::notFound);
+        JsonNode document = request != null && request.document() != null && !request.document().isNull()
+                ? request.document()
+                : state.document();
+        if (request != null && request.document() != null && !request.document().isNull()) {
+            validator.validateAndMeasure(document);
+        }
+        List<ConsistencyIssue> issues = consistencyChecker.check(document);
+        int errorCount = (int) issues.stream().filter(issue -> "error".equals(issue.severity())).count();
+        int warningCount = issues.size() - errorCount;
+        return new ConsistencyCheckResponse(Instant.now(), state.revision(), issues, errorCount, warningCount);
     }
 
     private String requireText(String value, String field) {

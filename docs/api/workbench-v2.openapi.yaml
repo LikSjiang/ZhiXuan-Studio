@@ -1836,6 +1836,10 @@ components:
         revealedInChapterId:
           type: [string, 'null']
           maxLength: 64
+        occursChapterId:
+          type: [string, 'null']
+          maxLength: 64
+          description: 事件在故事内实际发生的章纲锚点，用于时间线冲突检查。
     Outline:
       type: object
       additionalProperties: false
@@ -1895,6 +1899,10 @@ components:
         goal:
           type: string
           maxLength: 5000
+        maxPowerLevelId:
+          type: [string, 'null']
+          maxLength: 64
+          description: 本篇允许出现的最高主境界，用于境界越级检查。
         chapters:
           type: array
           items:

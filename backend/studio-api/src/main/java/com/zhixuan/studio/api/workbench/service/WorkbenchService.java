@@ -1,6 +1,8 @@
 package com.zhixuan.studio.api.workbench.service;
 
 import com.zhixuan.studio.api.auth.model.AuthenticatedUser;
+import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.ConsistencyCheckRequest;
+import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.ConsistencyCheckResponse;
 import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.CreateProjectRequest;
 import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.ProjectListResponse;
 import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.SaveWorkbenchDocumentRequest;
@@ -28,4 +30,7 @@ public interface WorkbenchService {
 
     SaveWorkbenchDocumentResponse saveDocument(AuthenticatedUser user, UUID idempotencyKey, UUID projectId,
                                                SaveWorkbenchDocumentRequest request);
+
+    ConsistencyCheckResponse checkConsistency(AuthenticatedUser user, UUID projectId,
+                                              ConsistencyCheckRequest request);
 }

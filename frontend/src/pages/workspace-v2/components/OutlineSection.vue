@@ -38,12 +38,8 @@ const selectedChapter = computed(
 )
 const characters = computed(() => props.document.characters)
 const locations = computed(() => props.document.locations)
-const foreshadowing = computed(() =>
-  (props.document.foreshadowing ?? []).filter(
-    (item): item is Record<string, unknown> & { id: string; title: string } =>
-      typeof item.id === 'string' && typeof item.title === 'string',
-  ),
-)
+const levels = computed(() => props.document.powerSystem.mainLine.levels)
+const foreshadowing = computed(() => props.document.foreshadowing)
 const totalChapters = computed(() =>
   volumes.value.reduce((sum, volume) => sum + volume.arcs.reduce((count, arc) => count + arc.chapters.length, 0), 0),
 )
@@ -126,6 +122,7 @@ function addArc() {
     order: selectedVolume.value.arcs.length + 1,
     title: `第${selectedVolume.value.arcs.length + 1}篇 未命名篇`,
     goal: '',
+    maxPowerLevelId: null,
     chapters: [],
   }
   workbench.mutateDocument((document) => {
@@ -371,6 +368,7 @@ function statusLabel(value: string) {
             <div class="form-grid">
               <label class="field"><span>篇名</span><input :value="selectedArc.title" @input="updateArc({ title: ($event.target as HTMLInputElement).value })" /></label>
               <label class="field"><span>篇目标</span><input :value="selectedArc.goal" @input="updateArc({ goal: ($event.target as HTMLInputElement).value })" /></label>
+              <label class="field"><span>本篇境界上限</span><select :value="selectedArc.maxPowerLevelId ?? ''" @change="updateArc({ maxPowerLevelId: ($event.target as HTMLSelectElement).value || null })"><option value="">不限制</option><option v-for="level in levels" :key="level.id" :value="level.id">{{ level.name }}</option></select></label>
               <div class="inline-actions"><button class="btn" type="button" @click="moveArc(selectedArc.id, -1)">↑</button><button class="btn" type="button" @click="moveArc(selectedArc.id, 1)">↓</button><button class="btn danger" type="button" @click="removeArc">删除篇</button></div>
             </div>
 

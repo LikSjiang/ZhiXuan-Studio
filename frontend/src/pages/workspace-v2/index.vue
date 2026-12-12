@@ -5,13 +5,17 @@ import { ROUTE_NAMES } from '@/constants/routes'
 import { useAuthStore } from '@/models/auth'
 import { useWorkbenchStore } from '@/models/workbench'
 import CharactersSection from './components/CharactersSection.vue'
+import ChecksSection from './components/ChecksSection.vue'
 import ConflictDialog from './components/ConflictDialog.vue'
 import FactionsSection from './components/FactionsSection.vue'
+import ForeshadowSection from './components/ForeshadowSection.vue'
 import LocationsSection from './components/LocationsSection.vue'
 import MasterSection from './components/MasterSection.vue'
 import OutlineSection from './components/OutlineSection.vue'
 import PowerSection from './components/PowerSection.vue'
 import SectionPlaceholder from './components/SectionPlaceholder.vue'
+import SettingsSection from './components/SettingsSection.vue'
+import TimelineSection from './components/TimelineSection.vue'
 import WorkbenchInspector from './components/WorkbenchInspector.vue'
 import WorkbenchSidebar from './components/WorkbenchSidebar.vue'
 import WorkbenchTopbar from './components/WorkbenchTopbar.vue'
@@ -160,6 +164,22 @@ async function reloadConflict() {
           />
           <OutlineSection
             v-else-if="section === 'outline' && workbench.document"
+            :document="workbench.document"
+          />
+          <ForeshadowSection
+            v-else-if="section === 'foreshadow' && workbench.document"
+            :document="workbench.document"
+          />
+          <TimelineSection
+            v-else-if="section === 'timeline' && workbench.document"
+            :document="workbench.document"
+          />
+          <ChecksSection
+            v-else-if="section === 'checks' && workbench.document"
+            :document="workbench.document"
+          />
+          <SettingsSection
+            v-else-if="section === 'settings' && workbench.document"
             :document="workbench.document"
           />
           <SectionPlaceholder

@@ -210,6 +210,31 @@ class WorkbenchApiFlowTest {
     }
 
     @Test
+    void runsConsistencyChecksAgainstSavedDocument() {
+        LoginResult login = login();
+        CreatedProject project = createProject(login, UUID.randomUUID(), "一致性检查");
+        String inconsistent = validDocument().replace(
+                "\"characters\": []",
+                "\"characters\": [{\"id\":\"ch_01\",\"name\":\"林砚\",\"factionId\":\"missing\"}]"
+        );
+        saveDocument(login, project.id(), UUID.randomUUID(), 1, inconsistent)
+                .exchange()
+                .expectStatus().isOk();
+
+        client.post().uri("/api/v2/projects/{id}/consistency-checks", project.id())
+                .header(HttpHeaders.COOKIE, login.cookie())
+                .header("X-CSRF-Token", login.csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{}")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.revision").isEqualTo(2)
+                .jsonPath("$.errorCount").isEqualTo(1)
+                .jsonPath("$.issues[0].rule").isEqualTo("REFERENCE_INTEGRITY");
+    }
+
+    @Test
     void persistsLoginSessionInPostgres() {
         LoginResult login = login();
 

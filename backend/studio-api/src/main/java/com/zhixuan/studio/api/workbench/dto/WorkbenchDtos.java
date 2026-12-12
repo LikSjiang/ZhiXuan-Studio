@@ -58,4 +58,27 @@ public final class WorkbenchDtos {
             Instant updatedAt
     ) {
     }
+
+    public record ConsistencyCheckRequest(JsonNode document) {
+    }
+
+    public record ConsistencyIssue(
+            String rule,
+            String severity,
+            String message,
+            String entityType,
+            String entityId,
+            String chapterId,
+            String path
+    ) {
+    }
+
+    public record ConsistencyCheckResponse(
+            Instant checkedAt,
+            long revision,
+            List<ConsistencyIssue> issues,
+            int errorCount,
+            int warningCount
+    ) {
+    }
 }

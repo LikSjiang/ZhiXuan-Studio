@@ -203,6 +203,7 @@ export interface OutlineArc {
   order: number
   title: string
   goal: string
+  maxPowerLevelId: string | null
   chapters: OutlineChapter[]
 }
 
@@ -220,6 +221,68 @@ export interface OutlineVolume {
 export interface EraEntity extends WorkbenchEntity {
   id: string
   name: string
+  order: number
+  span: string
+  summary: string
+}
+
+export type ForeshadowingStatus = 'planted' | 'advanced' | 'paid_off' | 'abandoned'
+export type ForeshadowingImportance = 'main' | 'sub' | 'ambient'
+
+export interface Foreshadowing extends WorkbenchEntity {
+  id: string
+  title: string
+  plantedChapterId: string | null
+  advancedChapterIds: string[]
+  plannedPayoffChapterId: string | null
+  payoffChapterId: string | null
+  status: ForeshadowingStatus
+  importance: ForeshadowingImportance
+  note: string
+}
+
+export interface TimelineEvent extends WorkbenchEntity {
+  id: string
+  title: string
+  eraId: string | null
+  storyTime: string
+  desc: string
+  relatedIds: string[]
+  revealedInChapterId: string | null
+  occursChapterId: string | null
+}
+
+export type ConsistencyIssueRule =
+  | 'REFERENCE_INTEGRITY'
+  | 'FORBIDDEN_VARIANT'
+  | 'POWER_LEVEL_OVER_LIMIT'
+  | 'POWER_LEVEL_REGRESSION'
+  | 'TIMELINE_CONFLICT'
+  | 'FORESHADOW_OVERDUE'
+  | 'GEOGRAPHY_CONFLICT'
+  | 'CHARACTER_ABSENCE'
+  | 'FACTION_ISOLATION'
+
+export interface ConsistencyIssue {
+  rule: ConsistencyIssueRule
+  severity: 'error' | 'warning'
+  message: string
+  entityType: string | null
+  entityId: string | null
+  chapterId: string | null
+  path: string | null
+}
+
+export interface ConsistencyCheckRequest {
+  document?: WorkbenchDocument
+}
+
+export interface ConsistencyCheckResponse {
+  checkedAt: string
+  revision: number
+  issues: ConsistencyIssue[]
+  errorCount: number
+  warningCount: number
 }
 
 export interface WorkbenchDocument {
@@ -241,11 +304,11 @@ export interface WorkbenchDocument {
   locations: LocationEntity[]
   maps: WorkbenchMap[]
   eras: EraEntity[]
-  timeline: WorkbenchEntity[]
+  timeline: TimelineEvent[]
   outline: {
     volumes: OutlineVolume[]
   }
-  foreshadowing: WorkbenchEntity[]
+  foreshadowing: Foreshadowing[]
   glossary: WorkbenchEntity[]
   inbox: WorkbenchEntity[]
   settings: {

@@ -1,5 +1,7 @@
 import { httpV2 } from './http'
 import type {
+  ConsistencyCheckRequest,
+  ConsistencyCheckResponse,
   CreateProjectPayload,
   ProjectListResponse,
   ProjectSummary,
@@ -17,4 +19,6 @@ export const workbenchService = {
     httpV2.get<WorkbenchDocumentEnvelope>(`/projects/${projectId}/document`),
   saveDocument: (projectId: string, payload: SaveWorkbenchDocumentPayload) =>
     httpV2.put<SaveWorkbenchDocumentResponse>(`/projects/${projectId}/document`, payload),
+  runConsistencyChecks: (projectId: string, payload?: ConsistencyCheckRequest) =>
+    httpV2.post<ConsistencyCheckResponse>(`/projects/${projectId}/consistency-checks`, payload),
 }

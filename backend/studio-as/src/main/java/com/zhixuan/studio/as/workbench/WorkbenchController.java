@@ -1,6 +1,8 @@
 package com.zhixuan.studio.as.workbench;
 
 import com.zhixuan.studio.api.auth.model.AuthenticatedUser;
+import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.ConsistencyCheckRequest;
+import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.ConsistencyCheckResponse;
 import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.CreateProjectRequest;
 import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.ProjectListResponse;
 import com.zhixuan.studio.api.workbench.dto.WorkbenchDtos.SaveWorkbenchDocumentRequest;
@@ -85,5 +87,12 @@ public class WorkbenchController {
                                                       @Valid @RequestBody SaveWorkbenchDocumentRequest body,
                                                       HttpServletRequest request) {
         return workbenchService.saveDocument(AuthFilter.currentUser(request), idempotencyKey, projectId, body);
+    }
+
+    @PostMapping("/{projectId}/consistency-checks")
+    public ConsistencyCheckResponse checkConsistency(@PathVariable UUID projectId,
+                                                     @RequestBody(required = false) ConsistencyCheckRequest body,
+                                                     HttpServletRequest request) {
+        return workbenchService.checkConsistency(AuthFilter.currentUser(request), projectId, body);
     }
 }
