@@ -91,5 +91,5 @@ java -jar studio-runtime/target/studio-0.0.1-SNAPSHOT.jar --reset-password=autho
 
 - HTTP API、错误 envelope、OpenAPI 契约和数据库结构未因模块拆分改变。
 - 会话已持久化到 `auth_session`；token 和 CSRF 仅保存哈希，滑动续期最多每 5 分钟写一次。
-- v2 作品与文档 API 已落地 `/api/v2`，v1 书库与认证接口在过渡期继续保留。
+- 当前只提供 `/api/v2` 业务与认证接口；v1 前端路由和旧书库/认证 API 已退场，历史表保留用于回滚。
 - `studio-task` 暂不创建；离线同步、备份等定时任务落地后再新增。

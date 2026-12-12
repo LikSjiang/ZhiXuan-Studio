@@ -9,7 +9,7 @@
 	@api path /api/*
 	handle @api {
 		reverse_proxy backend:8080 {
-			health_uri /api/v1/health
+			health_uri /api/v2/health
 			health_interval 20s
 			health_timeout 5s
 		}

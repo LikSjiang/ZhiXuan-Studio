@@ -33,7 +33,7 @@ class AuthSessionFlowTest {
     }
 
     private LoginResult login(String deviceName) {
-        var result = client.post().uri("/api/v1/auth/login")
+        var result = client.post().uri("/api/v2/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .body("{\"username\":\"author\",\"password\":\"e2e-passphrase\",\"deviceName\":\"" + deviceName + "\"}")
                 .exchange()
@@ -53,8 +53,18 @@ class AuthSessionFlowTest {
     }
 
     @Test
+    void v1ApiIsRetired() {
+        client.post().uri("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"username\":\"author\",\"password\":\"e2e-passphrase\",\"deviceName\":\"x\"}")
+                .exchange()
+                .expectStatus().isNotFound()
+                .expectBody().jsonPath("$.error.code").isEqualTo("NOT_FOUND");
+    }
+
+    @Test
     void rejectsRequestsWithoutSession() {
-        client.get().uri("/api/v1/books")
+        client.get().uri("/api/v2/projects")
                 .exchange()
                 .expectStatus().isUnauthorized()
                 .expectBody().jsonPath("$.error.code").isEqualTo("UNAUTHENTICATED");
@@ -63,7 +73,7 @@ class AuthSessionFlowTest {
     @Test
     void loginIssuesCookiesAndSessionEndpointReturnsUser() {
         LoginResult login = login("Chrome on Windows");
-        client.get().uri("/api/v1/auth/session")
+        client.get().uri("/api/v2/auth/session")
                 .header(HttpHeaders.COOKIE, "zx_session=" + login.session() + "; csrf_token=" + login.csrf())
                 .exchange()
                 .expectStatus().isOk()
@@ -76,7 +86,7 @@ class AuthSessionFlowTest {
 
     @Test
     void rejectsBadCredentialsWithoutRevealingCause() {
-        client.post().uri("/api/v1/auth/login")
+        client.post().uri("/api/v2/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .body("{\"username\":\"nobody\",\"password\":\"wrong-passphrase\",\"deviceName\":\"x\"}")
                 .exchange()
@@ -89,8 +99,9 @@ class AuthSessionFlowTest {
     @Test
     void rejectsWritesWithoutCsrfToken() {
         LoginResult login = login("Chrome on Windows");
-        client.post().uri("/api/v1/books")
+        client.post().uri("/api/v2/projects")
                 .header(HttpHeaders.COOKIE, "zx_session=" + login.session())
+                .header("Idempotency-Key", java.util.UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body("{\"title\":\"新书\"}")
                 .exchange()
@@ -101,9 +112,10 @@ class AuthSessionFlowTest {
     @Test
     void writesWorkWithDoubleSubmitCsrf() {
         LoginResult login = login("Chrome on Windows");
-        client.post().uri("/api/v1/books")
+        client.post().uri("/api/v2/projects")
                 .header(HttpHeaders.COOKIE, "zx_session=" + login.session() + "; csrf_token=" + login.csrf())
                 .header("X-CSRF-Token", login.csrf())
+                .header("Idempotency-Key", java.util.UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body("{\"title\":\"新书\"}")
                 .exchange()
@@ -112,9 +124,9 @@ class AuthSessionFlowTest {
     }
 
     @Test
-    void crossBookAccessReturnsNotFound() {
+    void crossProjectAccessReturnsNotFound() {
         LoginResult login = login("Chrome on Windows");
-        client.get().uri("/api/v1/books/{bookId}", "99999999-9999-9999-9999-999999999999")
+        client.get().uri("/api/v2/projects/{bookId}", "99999999-9999-9999-9999-999999999999")
                 .header(HttpHeaders.COOKIE, "zx_session=" + login.session())
                 .exchange()
                 .expectStatus().isNotFound()
@@ -122,9 +134,9 @@ class AuthSessionFlowTest {
     }
 
     @Test
-    void rejectedBookOfAnotherWorkspaceIsIndistinguishableFromMissing() {
+    void rejectedProjectOfAnotherWorkspaceIsIndistinguishableFromMissing() {
         LoginResult login = login("Chrome on Windows");
-        client.get().uri("/api/v1/books/{bookId}", "22222222-2222-2222-2222-222222222222")
+        client.get().uri("/api/v2/projects/{bookId}", "22222222-2222-2222-2222-222222222222")
                 .header(HttpHeaders.COOKIE, "zx_session=" + login.session())
                 .exchange()
                 .expectStatus().isNotFound();
@@ -133,7 +145,7 @@ class AuthSessionFlowTest {
     @Test
     void revokedDeviceInvalidatesSession() {
         LoginResult login = login("Chrome on Windows");
-        String devices = client.get().uri("/api/v1/auth/devices")
+        String devices = client.get().uri("/api/v2/auth/devices")
                 .header(HttpHeaders.COOKIE, "zx_session=" + login.session())
                 .exchange()
                 .expectStatus().isOk()
@@ -141,13 +153,13 @@ class AuthSessionFlowTest {
         assertThat(devices).contains("\"current\":true");
         String deviceId = devices.split("\"deviceId\":\"")[1].split("\"")[0];
 
-        client.delete().uri("/api/v1/auth/devices/{id}", deviceId)
+        client.delete().uri("/api/v2/auth/devices/{id}", deviceId)
                 .header(HttpHeaders.COOKIE, "zx_session=" + login.session() + "; csrf_token=" + login.csrf())
                 .header("X-CSRF-Token", login.csrf())
                 .exchange()
                 .expectStatus().isNoContent();
 
-        client.get().uri("/api/v1/auth/session")
+        client.get().uri("/api/v2/auth/session")
                 .header(HttpHeaders.COOKIE, "zx_session=" + login.session() + "; csrf_token=" + login.csrf())
                 .exchange()
                 .expectStatus().isUnauthorized();
@@ -156,7 +168,7 @@ class AuthSessionFlowTest {
     @Test
     void logoutClearsSession() {
         LoginResult login = login("Chrome on Windows");
-        var result = client.post().uri("/api/v1/auth/logout")
+        var result = client.post().uri("/api/v2/auth/logout")
                 .header(HttpHeaders.COOKIE, "zx_session=" + login.session())
                 .exchange()
                 .expectStatus().isNoContent()
@@ -166,7 +178,7 @@ class AuthSessionFlowTest {
         assertThat(result.getStatus()).isEqualTo(HttpStatus.NO_CONTENT);
         assertThat(login.headers().getOrEmpty(HttpHeaders.SET_COOKIE)).isNotEmpty();
 
-        client.get().uri("/api/v1/auth/session")
+        client.get().uri("/api/v2/auth/session")
                 .header(HttpHeaders.COOKIE, "zx_session=" + login.session() + "; csrf_token=" + login.csrf())
                 .exchange()
                 .expectStatus().isUnauthorized();
@@ -175,13 +187,13 @@ class AuthSessionFlowTest {
     @Test
     void loginRateLimitAppliesAfterRepeatedFailures() {
         for (int i = 0; i < 5; i++) {
-            client.post().uri("/api/v1/auth/login")
+            client.post().uri("/api/v2/auth/login")
                     .contentType(MediaType.APPLICATION_JSON)
                     .body("{\"username\":\"author\",\"password\":\"bad-passphrase\",\"deviceName\":\"x\"}")
                     .exchange()
                     .expectStatus().isUnauthorized();
         }
-        client.post().uri("/api/v1/auth/login")
+        client.post().uri("/api/v2/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .body("{\"username\":\"author\",\"password\":\"bad-passphrase\",\"deviceName\":\"x\"}")
                 .exchange()
@@ -192,7 +204,7 @@ class AuthSessionFlowTest {
 
     @Test
     void loginRequiresValidBody() {
-        client.post().uri("/api/v1/auth/login")
+        client.post().uri("/api/v2/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .body("{\"username\":\"author\",\"password\":\"short\",\"deviceName\":\"x\"}")
                 .exchange()

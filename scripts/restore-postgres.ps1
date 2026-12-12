@@ -122,7 +122,7 @@ try {
   $healthy = $false
   for ($attempt = 0; $attempt -lt 60; $attempt++) {
     Start-Sleep -Seconds 1
-    & docker compose --env-file $envFile -f $composeFile exec -T backend curl -fsS http://127.0.0.1:8080/api/v1/health *> $null
+    & docker compose --env-file $envFile -f $composeFile exec -T backend curl -fsS http://127.0.0.1:8080/api/v2/health *> $null
     if ($LASTEXITCODE -eq 0) { $healthy = $true; break }
   }
   if (-not $healthy) { throw 'backend 未在 60 秒内恢复健康，请查看 docker compose logs backend。' }

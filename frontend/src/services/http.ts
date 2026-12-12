@@ -3,7 +3,6 @@ import type { ErrorEnvelope } from '@/typings/api'
 import type { DownloadedFile } from '@/typings/workbench'
 import { readCookie } from '@/utils/cookies'
 
-const API_V1_BASE = import.meta.env.VITE_API_BASE ?? '/api/v1'
 const API_V2_BASE = import.meta.env.VITE_API_V2_BASE ?? '/api/v2'
 
 async function parseError(response: Response): Promise<ApiError> {
@@ -104,9 +103,4 @@ function createHttpClient(baseUrl: string): HttpClient {
   }
 }
 
-export const http = createHttpClient(API_V1_BASE)
 export const httpV2 = createHttpClient(API_V2_BASE)
-
-export function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  return http.request<T>(path, init)
-}

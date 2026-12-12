@@ -1,6 +1,6 @@
 import { test, expect, type APIRequestContext } from '@playwright/test'
 
-const API = process.env.E2E_API_URL ?? 'http://127.0.0.1:8080/api/v1'
+const API = process.env.E2E_API_URL ?? 'http://127.0.0.1:8080/api/v2'
 const USERNAME = process.env.ZX_AUTHOR_USERNAME ?? 'author'
 const PASSWORD = process.env.ZX_AUTHOR_PASSWORD ?? 'e2e-passphrase'
 
@@ -37,6 +37,9 @@ async function call(method: string, path: string, options: { cookie?: string; cs
   if (options.cookie) headers.Cookie = options.cookie
   if (options.csrf) headers['X-CSRF-Token'] = options.csrf
   if (options.body !== undefined) headers['Content-Type'] = 'application/json'
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase()) && !headers['Idempotency-Key']) {
+    headers['Idempotency-Key'] = crypto.randomUUID()
+  }
   const response = await fetch(API + path, {
     method,
     headers,
@@ -82,8 +85,14 @@ async function login(deviceName = 'Playwright') {
 }
 
 test.describe('API 登录会话', () => {
+  test('v1 API 已退场并返回 404', async () => {
+    const response = await fetch(API.replace('/api/v2', '/api/v1') + '/projects')
+    expect(response.status).toBe(404)
+    expect(((await response.json()) as ApiErrorBody).error.code).toBe('NOT_FOUND')
+  })
+
   test('未登录访问受限资源返回 401', async () => {
-    const result = await call('GET', '/books')
+    const result = await call('GET', '/projects')
     expect(result.status).toBe(401)
     expect((await result.json<ApiErrorBody>()).error.code).toBe('UNAUTHENTICATED')
   })
@@ -114,24 +123,24 @@ test.describe('API 登录会话', () => {
   test('写操作缺少 CSRF 双提交返回 403，带齐后 201', async () => {
     const auth = await login()
 
-    const without = await call('POST', '/books', {
+    const without = await call('POST', '/projects', {
       cookie: 'zx_session=' + auth.session,
-      body: { title: 'E2E 无 CSRF' },
+      body: { title: 'E2E 无 CSRF', authorName: '作者', template: 'blank' },
     })
     expect(without.status).toBe(403)
     expect((await without.json<ApiErrorBody>()).error.code).toBe('CSRF_TOKEN_MISMATCH')
 
-    const created = await call('POST', '/books', {
+    const created = await call('POST', '/projects', {
       cookie: auth.cookie,
       csrf: auth.csrf,
-      body: { title: 'E2E 新书 ' + Date.now() },
+      body: { title: 'E2E 新书 ' + Date.now(), authorName: '作者', template: 'blank' },
     })
     expect(created.status).toBe(201)
   })
 
-  test('跨书/越权访问返回 404', async () => {
+  test('跨项目/越权访问返回 404', async () => {
     const auth = await login()
-    const result = await call('GET', '/books/99999999-9999-9999-9999-999999999999', {
+    const result = await call('GET', '/projects/99999999-9999-9999-9999-999999999999', {
       cookie: 'zx_session=' + auth.session,
     })
     expect(result.status).toBe(404)

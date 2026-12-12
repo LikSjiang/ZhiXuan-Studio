@@ -3,14 +3,14 @@
 | 项目     | 内容                                               |
 | -------- | -------------------------------------------------- |
 | 适用范围 | Vue 前端、Spring Boot 后端、OpenAPI 契约和真实联调 |
-| 契约文件 | v1：`docs/api/openapi.yaml`；v2：`docs/api/workbench-v2.openapi.yaml` |
-| API 前缀 | v1：`/api/v1`；v2：`/api/v2`                       |
+| 契约文件 | `docs/api/openapi.yaml` |
+| API 前缀 | `/api/v2` |
 | 认证     | HttpOnly 会话 Cookie + CSRF 双提交                 |
 | 规范级别 | 必须 / 应当 / 可以 / 禁止                          |
 
 ## 1. 单一事实来源
 
-当前 v1 实现以 `docs/api/openapi.yaml` 为唯一事实来源；v2 编码开始后以 `docs/api/workbench-v2.openapi.yaml` 为唯一事实来源。两个 API 版本不得混用字段。
+当前实现以 `docs/api/openapi.yaml` 为唯一事实来源，所有业务与认证接口统一使用 `/api/v2`。v1 业务接口已退场，不得新增或恢复 v1 调用。
 
 - 路径、方法、Header、字段名、类型、必填性、空值语义、状态码、错误码和示例必须写入 OpenAPI。
 - 代码与契约不一致时，必须先确认契约是否是期望行为；不得通过“前端兼容一下”或“后端兼容一下”掩盖。
@@ -42,7 +42,7 @@
 
 ### 3.1 URL 与方法
 
-- 路径统一为 `/api/v1/{resource}`。
+- 路径统一为 `/api/v2/{resource}`。
 - 查询使用 `GET`，创建使用 `POST`，替换使用 `PUT`，局部变更使用 `PATCH`，删除使用 `DELETE`。
 - 资源 id 使用 UUID。
 - 禁止在 URL 中传递敏感信息。
@@ -87,7 +87,7 @@
 
 登录流程：
 
-1. 前端调用 `POST /api/v1/auth/login`。
+1. 前端调用 `POST /api/v2/auth/login`。
 2. 后端校验账号并将 `zx_session`、`csrf_token` 写入 Cookie。
 3. `zx_session` 必须为 `HttpOnly`。
 4. 前端写操作必须从 `csrf_token` Cookie 读取值并写入 `X-CSRF-Token`。
@@ -99,7 +99,7 @@
 - 前端不得把会话 token 写入 localStorage。
 - 所有业务写操作默认需要 CSRF；只读安全方法不要求。当前登出是公开白名单例外，仅用于会话失效时清理 Cookie。
 - 会话失效后前端必须清理本地用户状态并跳转登录页。
-- 跨书或跨工作区资源统一返回 `404`，不得通过 `403` 泄露存在性。
+- 跨项目或跨工作区资源统一返回 `404`，不得通过 `403` 泄露存在性。
 - 默认同源部署；新增跨域策略必须单独安全评审，禁止宽泛 `Access-Control-Allow-Origin: *` 与携带凭证组合。
 
 ## 5. 错误契约

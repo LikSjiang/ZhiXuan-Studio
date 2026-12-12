@@ -1,6 +1,6 @@
 # 知玄创作工作台
 
-私有、自托管、单作者的创作工作台。v2 工作台是默认入口；v2 实现以 `docs/api/workbench-v2.openapi.yaml` 为准，旧版 `/legacy` 仍使用 `docs/api/openapi.yaml`（v1）。
+私有、自托管、单作者的创作工作台。v2 是唯一工作台，当前接口以 `docs/api/openapi.yaml` 为唯一事实来源，统一使用 `/api/v2` 前缀。
 
 ## 目录
 
@@ -10,11 +10,11 @@
 | `backend/README.md`     | 后端模块职责、依赖方向、类放置规则与常用命令                                            |
 | `frontend/`             | Vue 3 + TypeScript + Vite + Pinia + UnoCSS 前端，Playwright 端到端测试                  |
 | `docs/开发规范/`        | 前后端工程规范、依赖边界、接口协作和 MR 门禁                                            |
-| `docs/api/openapi.yaml` | 当前实现 API 契约（OpenAPI 3.1，v1）                                                   |
-| `docs/api/workbench-v2.openapi.yaml` | 自托管工作台 v2 API 契约（认证、文档、检查、快照与导入导出已实现；3D 地图为纯前端） |
-| `docs/api/README.md`    | v1/v2 契约状态与使用规则                                                                 |
+| `docs/api/openapi.yaml` | 当前唯一 API 契约（OpenAPI 3.1，`/api/v2`）                                               |
+| `docs/api/README.md`    | 契约状态、变更记录与使用规则                                                              |
 | `docs/技术方案/`        | 技术实施方案                                                                            |
 | `docs/部署/`            | 生产 Compose、HTTPS、备份与恢复手册                                                      |
+| `docs/验收/`            | v2 全量验收结果、响应式证据与 v1 退场结论                                                 |
 | `docs/原型/`            | 高保真可点击原型                                                                        |
 | `deploy/`               | 生产 Compose、Caddyfile、环境变量示例与运行数据目录                                     |
 | `scripts/`              | 初始化数据库、启动前后端、端到端测试、生产备份与恢复                                    |
@@ -43,12 +43,11 @@ pwsh ./scripts/dev-frontend.ps1
 
 ## 登录会话与 v2 工作台 API（已实现）
 
-- `POST /api/v1/auth/login`、`POST /api/v2/auth/login`：Argon2id 校验，下发 `zx_session`（HttpOnly、SameSite=Strict）与 `csrf_token` cookie；失败不区分用户名/密码，按来源限速 5 次 / 15 分钟
-- `GET /api/v1/auth/session`、`GET /api/v2/auth/session`：返回作者与滑动过期时间（7 天滑动、30 天绝对）
-- `GET /api/v1/auth/devices`、`DELETE /api/v1/auth/devices/{deviceId}`：按设备查看与撤销，撤销即时失效；v2 同路径规则一致
-- `POST /api/v1/auth/logout`、`POST /api/v2/auth/logout`：清除会话与 cookie
+- `POST /api/v2/auth/login`：Argon2id 校验，下发 `zx_session`（HttpOnly、SameSite=Strict）与 `csrf_token` cookie；失败不区分用户名/密码，按来源限速 5 次 / 15 分钟
+- `GET /api/v2/auth/session`：返回作者与滑动过期时间（7 天滑动、30 天绝对）
+- `GET /api/v2/auth/devices`、`DELETE /api/v2/auth/devices/{deviceId}`：按设备查看与撤销，撤销即时失效
+- `POST /api/v2/auth/logout`：清除会话与 cookie
 - 所有写操作必须携带 `X-CSRF-Token`，与 `csrf_token` cookie 双提交一致，否则 `403 CSRF_TOKEN_MISMATCH`
-- `GET /api/v1/books`、`POST /api/v1/books`、`GET /api/v1/books/{bookId}`：书籍隔离骨架；跨工作区或不存在统一 `404 NOT_FOUND`
 - `GET/POST /api/v2/projects`、`GET/PATCH/DELETE /api/v2/projects/{projectId}`：v2 作品列表、创建、元数据、软归档
 - `GET/PUT /api/v2/projects/{projectId}/document`：JSONB 工作台文档读取与 `baseRevision` 乐观锁保存
 - v2 写操作要求 `X-CSRF-Token` 与 `Idempotency-Key`；跨工作区访问统一 `404 NOT_FOUND`
@@ -58,8 +57,9 @@ pwsh ./scripts/dev-frontend.ps1
 
 ## v2 前端工作台（已实现）
 
-- `/projects`：作品列表、新建作品、进入工作台；旧版入口保留在 `/legacy`
+- `/projects`：作品列表、新建作品、进入工作台
 - `/workspace/:projectId/:section`：三栏工作台壳层
+- `/settings/devices`：v2 登录设备管理
 - 总纲页已接入自动保存：800ms 防抖、单保存串行、失败重试状态
 - 世界观、修炼体系、人物、势力、地点五个设定库模块已接入统一文档、自动保存、查询筛选和关联编辑
 - 世界地图支持多尺度地图树、地点标记拖拽、疆域、路径、量距、纪元和章纲进度迷雾
@@ -86,6 +86,8 @@ docker compose --env-file ./deploy/.env -f ./deploy/docker-compose.prod.yml up -
 完整步骤、首次登录、Caddy 证书、每日备份、恢复演练和应用回滚见：
 [`docs/部署/自托管部署与恢复.md`](docs/部署/自托管部署与恢复.md)。
 
+当前 v2 技术验收结果见 [`docs/验收/v2全量验收报告.md`](docs/验收/v2全量验收报告.md)。
+
 ## 测试
 
 ```powershell
@@ -97,6 +99,10 @@ cd ./frontend; npm run build
 
 # 端到端测试（自动拉起 e2e 后端 + Playwright 真实浏览器）
 pwsh ./scripts/e2e.ps1
+
+# v2 全量验收（调用当前已启动的本地前后端）
+$env:ZX_AUTHOR_PASSWORD = '<本地作者口令>'
+pwsh ./scripts/acceptance.ps1
 ```
 
 端到端用例覆盖：未登录 401、错误口令、cookie 属性、CSRF 缺失 403 与带齐成功、跨书 404、设备撤销后会话失效、登出、浏览器登录到设备页再退出，以及 v2 项目、设定库、地图标记、大纲章纲关联、伏笔/时间线检查串联、快照与 JSON 导出导入和版本冲突草稿。v2 后端集成测试额外覆盖作品创建、文档保存、版本冲突、幂等重放、归档拒绝写入、文档结构校验、一致性检查、快照恢复、JSON 导入导出与开章包。
@@ -117,3 +123,4 @@ pwsh ./scripts/e2e.ps1
 | `ZX_SECURE_COOKIES`                           | `false`                 | 生产必须为 `true`，并经 HTTPS 反向代理                 |
 | `ZX_AUTHOR_USERNAME` / `ZX_AUTHOR_PASSWORD`   | `author` / 空           | 首次启动初始化作者账号；生产不建议长期保留环境变量明文 |
 | `VITE_BACKEND_URL`                            | `http://127.0.0.1:8080` | 前端开发代理目标                                       |
+| `VITE_API_V2_BASE`                            | `/api/v2`               | v2 API 基础路径                                        |

@@ -93,22 +93,22 @@ router / pages / components
 允许：
 
 ```ts
-// pages/library/index.vue
-import { useBooksStore } from "@/models/books";
+// pages/projects-v2/index.vue
+import { useWorkbenchStore } from "@/models/workbench";
 ```
 
 禁止：
 
 ```ts
-// services/books.service.ts
-import { useBooksStore } from "@/models/books";
+// services/workbench.service.ts
+import { useWorkbenchStore } from "@/models/workbench";
 ```
 
 禁止：
 
 ```ts
-// pages/library/index.vue
-import { internalHelper } from "@/pages/editor/config/utils";
+// pages/projects-v2/index.vue
+import { internalHelper } from "@/pages/workspace-v2/config/utils";
 ```
 
 ## 4. 页面模块规范
@@ -162,9 +162,9 @@ pages/{module}/
 
 ## 5. 命名规范
 
-- 目录名：小写 kebab-case，例如 `pages/login`、`pages/devices`。
+- 目录名：小写 kebab-case，例如 `pages/login`、`pages/settings-v2`。
 - 页面入口：固定 `index.vue`。
-- Vue 组件：PascalCase，例如 `BookCard.vue`、`DeviceRow.vue`。
+- Vue 组件：PascalCase，例如 `WorldMap3D.vue`、`SaveStatus.vue`。
 - Hook：`useXxx.ts`。
 - Service：`{domain}.service.ts`。
 - Pinia 模型：`{domain}.ts`。
@@ -197,7 +197,7 @@ page / component
   -> hook / model
   -> service
   -> shared http client
-  -> /api/v1
+  -> /api/v2
 ```
 
 强制规则：
@@ -214,13 +214,13 @@ page / component
 允许：
 
 ```ts
-const books = await booksService.list();
+const projects = await workbenchService.listProjects();
 ```
 
 禁止：
 
 ```ts
-const response = await fetch("/api/v1/books");
+const response = await fetch("/api/v2/projects");
 ```
 
 ## 8. 状态管理边界

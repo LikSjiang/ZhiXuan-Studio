@@ -26,7 +26,7 @@ import java.util.List;
 import java.util.UUID;
 
 @RestController
-@RequestMapping({"/api/v1/auth", "/api/v2/auth"})
+@RequestMapping("/api/v2/auth")
 public class AuthController {
 
     private final AuthService authService;

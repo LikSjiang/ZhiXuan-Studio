@@ -19,5 +19,5 @@ COPY --from=build --chown=studio:studio /workspace/studio-runtime/target/studio-
 USER studio
 EXPOSE 8080
 HEALTHCHECK --interval=20s --timeout=5s --start-period=40s --retries=5 \
-  CMD curl -fsS http://127.0.0.1:8080/api/v1/health || exit 1
+  CMD curl -fsS http://127.0.0.1:8080/api/v2/health || exit 1
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=70", "-XX:+UseG1GC", "-Djava.security.egd=file:/dev/urandom", "-jar", "/app/studio.jar"]

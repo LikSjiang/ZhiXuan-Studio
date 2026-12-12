@@ -1,7 +1,6 @@
 package com.zhixuan.studio.as.auth;
 
 import com.zhixuan.studio.api.auth.model.AuthenticatedUser;
-import com.zhixuan.studio.api.auth.model.CurrentUser;
 import com.zhixuan.studio.api.auth.service.AuthService;
 import com.zhixuan.studio.as.web.RequestIds;
 import com.zhixuan.studio.common.error.ApiException;
@@ -27,10 +26,8 @@ import java.util.Set;
 public class AuthFilter extends OncePerRequestFilter {
 
     public static final String CURRENT_USER = AuthFilter.class.getName() + ".currentUser";
-    public static final String CURRENT_PRINCIPAL = AuthFilter.class.getName() + ".currentPrincipal";
     private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS");
     private static final Set<String> PUBLIC_PATHS = Set.of(
-            "/api/v1/auth/login", "/api/v1/auth/logout",
             "/api/v2/auth/login", "/api/v2/auth/logout"
     );
 
@@ -49,7 +46,7 @@ public class AuthFilter extends OncePerRequestFilter {
         String path = request.getRequestURI();
         return !path.startsWith("/api/")
                 || path.startsWith("/api-docs")
-                || path.equals("/api/v1/health");
+                || path.equals("/api/v2/health");
     }
 
     @Override
@@ -58,6 +55,10 @@ public class AuthFilter extends OncePerRequestFilter {
         String path = request.getRequestURI();
         String method = request.getMethod();
         try {
+            if (path.startsWith("/api/v1/")) {
+                chain.doFilter(request, response);
+                return;
+            }
             if (PUBLIC_PATHS.contains(path)) {
                 chain.doFilter(request, response);
                 return;
@@ -70,8 +71,6 @@ public class AuthFilter extends OncePerRequestFilter {
                         readCookie(request, properties.csrfCookieName()));
             }
             request.setAttribute(CURRENT_USER, user);
-            request.setAttribute(CURRENT_PRINCIPAL,
-                    new CurrentUser(user.userId(), user.displayName(), user.workspaceId()));
             chain.doFilter(request, response);
         } catch (ApiException ex) {
             writeError(response, ex, request);

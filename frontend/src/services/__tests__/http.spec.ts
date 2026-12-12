@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { request } from '../http'
+import { httpV2 } from '../http'
 
 describe('http request security headers', () => {
   afterEach(() => {
@@ -17,7 +17,7 @@ describe('http request security headers', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    await request<{ ok: boolean }>('/projects', {
+    await httpV2.request<{ ok: boolean }>('/projects', {
       method: 'POST',
       body: JSON.stringify({ title: '测试' }),
     })
@@ -40,7 +40,7 @@ describe('http request security headers', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    await request<{ ok: boolean }>('/projects')
+    await httpV2.request<{ ok: boolean }>('/projects')
 
     const init = fetchMock.mock.calls[0]?.[1] as RequestInit
     const headers = init.headers as Headers

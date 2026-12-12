@@ -52,7 +52,7 @@ $alive = $false
 for ($i = 0; $i -lt 60; $i++) {
   Start-Sleep -Seconds 1
   try {
-    $probe = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/api/v1/health" -UseBasicParsing -TimeoutSec 2
+    $probe = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/api/v2/health" -UseBasicParsing -TimeoutSec 2
     if ($probe.StatusCode -eq 200) { $alive = $true; break }
   } catch { }
 }
@@ -61,7 +61,7 @@ if (-not $alive) {
   throw "后端启动失败，查看 $stdout 与 $stderr"
 }
 
-$env:E2E_API_URL = "http://127.0.0.1:$Port/api/v1"
+$env:E2E_API_URL = "http://127.0.0.1:$Port/api/v2"
 $env:ZX_AUTHOR_USERNAME = 'author'
 $env:ZX_AUTHOR_PASSWORD = $AuthorPassword
 Push-Location (Join-Path $repo 'frontend')

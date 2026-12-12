@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 
 const USERNAME = process.env.ZX_AUTHOR_USERNAME ?? 'author'
@@ -25,6 +26,12 @@ async function waitForAutosave(page: Page) {
   await expect(page.getByText('已保存')).toBeVisible({ timeout: 8_000 })
 }
 test.describe('v2 工作台', () => {
+  test('v1 旧版入口已退场并回到作品列表', async ({ page }) => {
+    await login(page)
+    await page.goto('/legacy')
+    await expect(page).toHaveURL(/\/projects$/)
+    await expect(page.getByRole('button', { name: /新建作品/ }).first()).toBeVisible()
+  })
   test('创建作品后自动保存总纲，刷新后数据保持', async ({ page }) => {
     await login(page)
     const title = `E2E 作品 ${Date.now()}`
@@ -41,6 +48,28 @@ test.describe('v2 工作台', () => {
     await expect(page.getByLabel('一句话故事')).toHaveValue(logline)
   })
 
+  test('工作台三档响应式布局可用', async ({ page }) => {
+    await login(page)
+    await createProject(page, `E2E 响应式 ${Date.now()}`)
+
+    const artifactDir = process.env.ACCEPTANCE_ARTIFACTS_DIR
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(page.locator('.sidebar')).toBeVisible()
+    await expect(page.locator('.inspector')).toBeVisible()
+    if (artifactDir) await page.screenshot({ path: join(artifactDir, 'v2-1440.png'), fullPage: true })
+
+    await page.setViewportSize({ width: 1024, height: 800 })
+    await page.getByTitle('打开检查面板').click()
+    await expect(page.locator('.inspector')).toHaveClass(/open/)
+    if (artifactDir) await page.screenshot({ path: join(artifactDir, 'v2-1024.png'), fullPage: true })
+    await page.getByTitle('打开检查面板').click()
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(page.locator('.nav-toggle')).toBeVisible()
+    await page.getByTitle('打开导航').click()
+    await expect(page.locator('.sidebar')).toHaveClass(/open/)
+    if (artifactDir) await page.screenshot({ path: join(artifactDir, 'v2-390.png'), fullPage: true })
+  })
   test('世界观、修炼体系和人物可持续编辑并自动保存', async ({ page }) => {
     await login(page)
     await createProject(page, `E2E 设定库 ${Date.now()}`)
