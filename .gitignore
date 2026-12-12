@@ -42,3 +42,10 @@ frontend/node_modules/
 frontend/dist/
 frontend/test-results/
 frontend/playwright-report/
+
+# Production deployment secrets and runtime data
+deploy/.env
+deploy/data/assets/*
+!deploy/data/assets/.gitkeep
+deploy/backups/*
+!deploy/backups/README.md

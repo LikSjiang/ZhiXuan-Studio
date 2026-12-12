@@ -19,9 +19,9 @@ server:
 
 springdoc:
   api-docs:
-    enabled: true
+    enabled: ${ZX_API_DOCS_ENABLED:true}
   swagger-ui:
-    enabled: true
+    enabled: ${ZX_SWAGGER_UI_ENABLED:true}
 
 management:
   endpoints:

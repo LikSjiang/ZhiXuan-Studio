@@ -14,13 +14,16 @@
 | `docs/api/workbench-v2.openapi.yaml` | 自托管工作台 v2 API 契约（认证、文档、检查、快照与导入导出已实现；3D 地图为纯前端） |
 | `docs/api/README.md`    | v1/v2 契约状态与使用规则                                                                 |
 | `docs/技术方案/`        | 技术实施方案                                                                            |
+| `docs/部署/`            | 生产 Compose、HTTPS、备份与恢复手册                                                      |
 | `docs/原型/`            | 高保真可点击原型                                                                        |
-| `scripts/`              | 初始化数据库、启动前后端、运行端到端测试                                                |
+| `deploy/`               | 生产 Compose、Caddyfile、环境变量示例与运行数据目录                                     |
+| `scripts/`              | 初始化数据库、启动前后端、端到端测试、生产备份与恢复                                    |
 
 ## 环境
 
 - JDK 21、Node.js 24、PostgreSQL 16+（本机 Docker 已验证 16.16）
-- 不依赖 Docker；测试直接使用本机 PostgreSQL 的独立库 `zhixuan_test`
+- 本地开发与测试不依赖 Docker，测试直接使用本机 PostgreSQL 的独立库 `zhixuan_test`
+- 生产部署使用 Docker Compose + PostgreSQL 16 + Caddy HTTPS
 
 ## 首次初始化
 
@@ -68,6 +71,20 @@ pwsh ./scripts/dev-frontend.ps1
 - 势力复用人物、地点与地图疆域数据；地点复用势力、地图标记、纪元和章纲引用
 - 版本冲突弹窗会保留浏览器冲突草稿，并支持下载草稿或重新加载服务器版本
 - v2 前端请求使用 `/api/v2`，写操作自动发送完整 CSRF Cookie 与 `Idempotency-Key`
+
+## 生产自托管
+
+生产拓扑为 Caddy + Vue 静态文件 + Spring Boot + PostgreSQL 16，只暴露 80/443；数据库和后端仅在 Compose 内网可达。
+
+```powershell
+Copy-Item ./deploy/.env.example ./deploy/.env
+# 编辑 deploy/.env：域名、数据库口令、作者初始口令
+docker compose --env-file ./deploy/.env -f ./deploy/docker-compose.prod.yml build --pull
+docker compose --env-file ./deploy/.env -f ./deploy/docker-compose.prod.yml up -d
+```
+
+完整步骤、首次登录、Caddy 证书、每日备份、恢复演练和应用回滚见：
+[`docs/部署/自托管部署与恢复.md`](docs/部署/自托管部署与恢复.md)。
 
 ## 测试
 

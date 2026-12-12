@@ -1,0 +1,7 @@
+target
+**/target
+.git
+.gitignore
+config/local.yaml
+config/local.example.yaml
+*.log
