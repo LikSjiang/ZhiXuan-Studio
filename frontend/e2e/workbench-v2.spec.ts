@@ -105,6 +105,17 @@ test.describe('v2 工作台', () => {
     await expect(page.locator('.detail-card')).toContainText('新地点')
     await waitForAutosave(page)
 
+    await page.getByRole('button', { name: '3D 漫游' }).click()
+    await expect(page.locator('.map-3d-canvas')).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('.map-3d-hud')).toContainText('球体')
+    const location3dLabel = page.locator('.map-3d-label').filter({ hasText: '问剑峰' })
+    await expect(location3dLabel).toBeVisible()
+    await location3dLabel.click()
+    await expect(page.locator('.detail-card')).toContainText('问剑峰')
+    await page.getByRole('button', { name: '2D 编辑' }).click()
+    await expect(page.locator('.map-wrap svg')).toBeVisible()
+    await expect(page.locator('.detail-card')).toContainText('问剑峰')
+
     await page.getByRole('link', { name: /大纲/ }).click()
     await page.getByRole('button', { name: '+ 新建卷' }).first().click()
     await page.getByLabel('卷名').fill('第一卷 问剑')
@@ -179,6 +190,24 @@ test.describe('v2 工作台', () => {
     await page.getByRole('link', { name: /一致性校验/ }).click()
     await expect(page.locator('.issue-row').filter({ hasText: '伏笔超期' })).toBeVisible({ timeout: 8_000 })
     await expect(page.locator('.issue-row').filter({ hasText: '时间线冲突' })).toBeVisible()
+  })
+  test('WebGL 不可用时自动回退到 2D 地图', async ({ browser }) => {
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    await page.addInitScript(() => {
+      const original = HTMLCanvasElement.prototype.getContext
+      HTMLCanvasElement.prototype.getContext = function (type: string, ...args: unknown[]) {
+        if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') return null
+        return original.call(this, type as never, ...args as never[])
+      } as typeof HTMLCanvasElement.prototype.getContext
+    })
+    await login(page)
+    await createProject(page, `E2E WebGL 回退 ${Date.now()}`)
+    await page.getByRole('link', { name: /世界地图/ }).click()
+    await page.getByRole('button', { name: '3D 漫游' }).click()
+    await expect(page.getByText(/不支持 WebGL/)).toBeVisible()
+    await expect(page.locator('.map-wrap svg')).toBeVisible()
+    await context.close()
   })
   test('数据保护支持快照、JSON 导出与新作品导入', async ({ page }) => {
     await login(page)
