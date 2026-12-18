@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ROUTE_NAMES } from '@/shared/constants/routes'
 import { useBooksStore } from '../store'
+
+type BookSort = 'updated-desc' | 'title-asc' | 'chapters-desc' | 'words-desc'
 
 const books = useBooksStore()
 const router = useRouter()
@@ -10,6 +12,23 @@ const title = ref('')
 const description = ref('')
 const creating = ref(false)
 const error = ref('')
+const query = ref('')
+const sortBy = ref<BookSort>('updated-desc')
+
+const hasFilters = computed(() => Boolean(query.value.trim()) || sortBy.value !== 'updated-desc')
+const filteredBooks = computed(() => {
+  const keyword = query.value.trim().toLowerCase()
+  const filtered = books.items.filter((book) => {
+    if (!keyword) return true
+    return `${book.title} ${book.description ?? ''}`.toLowerCase().includes(keyword)
+  })
+  return [...filtered].sort((left, right) => {
+    if (sortBy.value === 'title-asc') return left.title.localeCompare(right.title, 'zh-CN')
+    if (sortBy.value === 'chapters-desc') return right.chapterCount - left.chapterCount
+    if (sortBy.value === 'words-desc') return right.wordCount - left.wordCount
+    return new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime()
+  })
+})
 
 onMounted(async () => {
   try {
@@ -46,6 +65,11 @@ async function toggleArchived() {
     error.value = '刷新书库失败。'
   }
 }
+
+function clearFilters() {
+  query.value = ''
+  sortBy.value = 'updated-desc'
+}
 </script>
 
 <template>
@@ -65,33 +89,65 @@ async function toggleArchived() {
         </button>
       </form>
     </header>
-    <div class="toolbar">
+    <div class="toolbar" role="search" aria-label="查找书籍">
+      <input v-model="query" class="input search" type="search" aria-label="搜索书籍" placeholder="搜索书名或简介" />
+      <select v-model="sortBy" class="input sort" aria-label="书籍排序方式">
+        <option value="updated-desc">最近更新</option>
+        <option value="title-asc">书名 A–Z</option>
+        <option value="chapters-desc">章节最多</option>
+        <option value="words-desc">字数最多</option>
+      </select>
       <label class="check"><input v-model="books.includeArchived" type="checkbox" @change="toggleArchived" /> 显示归档书籍</label>
-      <span class="muted small">共 {{ books.items.length }} 本</span>
+      <span class="muted small count">{{ filteredBooks.length }} / {{ books.items.length }} 本</span>
     </div>
     <p v-if="error" class="alert">{{ error }}</p>
     <p v-if="books.loading" class="muted">正在读取书库…</p>
-    <div v-else-if="books.items.length" class="grid">
-      <article v-for="book in books.items" :key="book.id" class="card book">
-        <div class="book-head">
-          <RouterLink class="book-title serif" :to="{ name: ROUTE_NAMES.bookDetail, params: { bookId: book.id } }">
-            {{ book.title }}
-          </RouterLink>
-          <span class="tag" :class="book.status === 'archived' ? 'amber' : 'teal'">
-            {{ book.status === 'archived' ? '已归档' : '创作中' }}
-          </span>
-        </div>
-        <p class="description muted">{{ book.description || '尚未填写简介。' }}</p>
-        <p class="muted small">
-          {{ book.chapterCount }} 章 · {{ book.wordCount.toLocaleString('zh-CN') }} 字 · v{{ book.version }}
-        </p>
-        <div class="actions">
-          <RouterLink class="btn primary" :to="{ name: ROUTE_NAMES.editor, params: { bookId: book.id } }">写作</RouterLink>
-          <RouterLink class="btn" :to="{ name: ROUTE_NAMES.outline, params: { bookId: book.id } }">大纲</RouterLink>
-          <RouterLink class="btn ghost" :to="{ name: ROUTE_NAMES.bookDetail, params: { bookId: book.id } }">详情</RouterLink>
-        </div>
-      </article>
-    </div>
+    <template v-else-if="books.items.length">
+      <div v-if="filteredBooks.length" class="grid">
+        <article v-for="book in filteredBooks" :key="book.id" class="card book">
+          <div class="book-head">
+            <RouterLink
+              class="book-title serif"
+              :to="{ name: ROUTE_NAMES.bookDetail, params: { bookId: book.id } }"
+            >
+              {{ book.title }}
+            </RouterLink>
+            <span class="tag" :class="book.status === 'archived' ? 'amber' : 'teal'">
+              {{ book.status === 'archived' ? '已归档' : '创作中' }}
+            </span>
+          </div>
+          <p class="description muted">{{ book.description || '尚未填写简介。' }}</p>
+          <p class="muted small">
+            {{ book.chapterCount }} 章 · {{ book.wordCount.toLocaleString('zh-CN') }} 字 · v{{ book.version }}
+          </p>
+          <div class="actions">
+            <RouterLink
+              class="btn primary"
+              :to="{ name: ROUTE_NAMES.editor, params: { bookId: book.id } }"
+            >
+              写作
+            </RouterLink>
+            <RouterLink
+              class="btn"
+              :to="{ name: ROUTE_NAMES.outline, params: { bookId: book.id } }"
+            >
+              大纲
+            </RouterLink>
+            <RouterLink
+              class="btn ghost"
+              :to="{ name: ROUTE_NAMES.bookDetail, params: { bookId: book.id } }"
+            >
+              详情
+            </RouterLink>
+          </div>
+        </article>
+      </div>
+      <div v-else class="card empty no-results">
+        <strong class="serif">没有匹配的书籍</strong>
+        <p class="muted">调整关键词或清除筛选后再试。</p>
+        <button v-if="hasFilters" class="btn" type="button" @click="clearFilters">清除筛选</button>
+      </div>
+    </template>
     <p v-else class="card empty muted">还没有书籍。先写下第一本书的名字吧。</p>
   </div>
 </template>
@@ -133,8 +189,18 @@ h1 {
 }
 .toolbar {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  gap: var(--space-1);
+  flex-wrap: wrap;
+}
+.search {
+  width: min(320px, 100%);
+}
+.sort {
+  width: 150px;
+}
+.count {
+  margin-left: auto;
 }
 .check {
   display: inline-flex;
@@ -186,6 +252,15 @@ h1 {
 .empty {
   padding: var(--space-3);
 }
+.no-results {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  text-align: center;
+}
+.no-results strong {
+  font-size: 20px;
+}
 p {
   margin: 0;
 }
@@ -199,6 +274,17 @@ p {
   .create .input:first-child,
   .create .input:last-child {
     width: 100%;
+  }
+  .toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .search,
+  .sort {
+    width: 100%;
+  }
+  .count {
+    margin-left: 0;
   }
 }
 </style>
