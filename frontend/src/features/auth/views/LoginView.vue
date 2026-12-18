@@ -43,6 +43,13 @@ async function submit() {
 
 <template>
   <div class="login-shell">
+    <div class="mobile-brand" aria-label="知玄创作工作台">
+      <span class="mobile-mark serif">知玄</span>
+      <span>
+        <strong class="serif">创作工作台</strong>
+        <small>单作者、私有部署的写作与设定中枢</small>
+      </span>
+    </div>
     <section class="login-aside">
       <div class="brand">
         <span class="brand-mark serif">知玄</span>
@@ -98,6 +105,21 @@ async function submit() {
   gap: 48px;
   padding: 64px clamp(24px, 7vw, 120px);
   background: radial-gradient(1200px 600px at 10% 0%, var(--paper-2), transparent 70%), var(--paper);
+}
+.mobile-brand {
+  display: none;
+}
+.mobile-mark {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: var(--primary);
+  color: var(--text-inverse);
+  font-size: 15px;
+  font-weight: 700;
 }
 .login-aside {
   max-width: 520px;
@@ -163,11 +185,31 @@ async function submit() {
 @media (max-width: 860px) {
   .login-shell {
     grid-template-columns: 1fr;
-    gap: var(--space-3);
-    padding: 40px var(--space-3);
+    align-content: center;
+    align-items: stretch;
+    gap: var(--space-2);
+    padding: 32px var(--space-2);
   }
   .login-aside {
     display: none;
+  }
+  .mobile-brand {
+    width: min(420px, 100%);
+    justify-self: center;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .mobile-brand > span:last-child {
+    display: grid;
+    gap: 1px;
+  }
+  .mobile-brand strong {
+    font-size: 17px;
+  }
+  .mobile-brand small {
+    color: var(--ink-3);
+    font-size: 12px;
   }
 }
 </style>

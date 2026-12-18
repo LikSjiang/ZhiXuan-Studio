@@ -5,6 +5,7 @@ import { EditorContent, useEditor } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import { isApiError, isNetworkError } from '@/shared/api/errors'
 import { ROUTE_NAMES } from '@/shared/constants/routes'
+import { useModalFocus } from '@/shared/composables/useModalFocus'
 import { booksApi } from '@/features/books/api'
 import { chapterApi } from '@/features/books/chapterApi'
 import type {
@@ -84,6 +85,25 @@ const conflictState = ref<ConflictState | null>(null)
 const conflictRecordId = ref<string | null>(null)
 const mergeText = ref('')
 const resolvingConflict = ref(false)
+const conflictDialog = ref<HTMLElement | null>(null)
+const mergeTextarea = ref<HTMLTextAreaElement | null>(null)
+const deleteDialog = ref<HTMLElement | null>(null)
+const deleteCancelButton = ref<HTMLButtonElement | null>(null)
+const modalOpen = computed(() => Boolean(conflictState.value || deletePreview.value))
+
+const { handleKeydown: handleConflictModalKeydown } = useModalFocus(
+  () => Boolean(conflictState.value),
+  conflictDialog,
+  { initialFocus: () => mergeTextarea.value },
+)
+const { handleKeydown: handleDeleteModalKeydown } = useModalFocus(
+  () => Boolean(deletePreview.value),
+  deleteDialog,
+  {
+    initialFocus: () => deleteCancelButton.value,
+    onClose: closeDeletePreview,
+  },
+)
 
 let savePromise: Promise<void> | null = null
 let replacingDocument = false
@@ -488,6 +508,10 @@ async function beginDelete() {
   }
 }
 
+function closeDeletePreview() {
+  if (!deleting.value) deletePreview.value = null
+}
+
 async function confirmDelete() {
   if (!deletePreview.value || deletePreview.value.status !== 'READY' || !chapter.value) return
   deleting.value = true
@@ -648,7 +672,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="editor-shell">
-    <header class="editor-bar">
+    <header class="editor-bar" :inert="modalOpen">
       <div class="title-area">
         <input
           v-if="chapter"
@@ -684,7 +708,7 @@ onBeforeUnmount(() => {
       当前处于离线状态。正文会在本机保存，恢复网络后可在“离线与同步”页面推送。
     </p>
 
-    <div class="editor-grid" :class="{ 'with-panel': revisionsOpen || recycleOpen }">
+    <div class="editor-grid" :class="{ 'with-panel': revisionsOpen || recycleOpen }" :inert="modalOpen">
       <aside class="chapter-rail" aria-label="章节目录">
         <div class="rail-header">
           <strong>章节</strong>
@@ -815,7 +839,15 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-if="conflictState" class="modal-backdrop">
-      <section class="modal card conflict-modal" role="dialog" aria-modal="true" aria-label="版本冲突处理">
+      <section
+        ref="conflictDialog"
+        class="modal card conflict-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="版本冲突处理"
+        tabindex="-1"
+        @keydown="handleConflictModalKeydown"
+      >
         <header>
           <h2 class="serif">正文已在别处更新</h2>
           <p class="muted">本地内容没有被覆盖。请选择采用服务端、保留本地，或手工合并。</p>
@@ -827,7 +859,7 @@ onBeforeUnmount(() => {
         </div>
         <label class="field">
           <span>手工合并（保存为新的正文版本）</span>
-          <textarea v-model="mergeText" class="textarea" rows="8" />
+          <textarea ref="mergeTextarea" v-model="mergeText" class="textarea" rows="8" />
         </label>
         <div class="modal-actions">
           <button class="btn" :disabled="resolvingConflict" @click="adoptServer">采用服务端</button>
@@ -838,8 +870,16 @@ onBeforeUnmount(() => {
       </section>
     </div>
 
-    <div v-if="deletePreview" class="modal-backdrop">
-      <section class="modal card delete-modal" role="dialog" aria-modal="true" aria-label="删除章节预览">
+    <div v-if="deletePreview" class="modal-backdrop" @click.self="closeDeletePreview">
+      <section
+        ref="deleteDialog"
+        class="modal card delete-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="删除章节预览"
+        tabindex="-1"
+        @keydown="handleDeleteModalKeydown"
+      >
         <h2 class="serif">删除章节影响预览</h2>
         <p class="muted">章节会进入回收站并保留 30 天。阶段 A 中事件与伏笔影响暂不计算。</p>
         <ul class="preview-list">
@@ -856,7 +896,7 @@ onBeforeUnmount(() => {
         </ul>
         <p v-if="deletePreview.status !== 'READY'" class="alert">预览未就绪或存在阻断问题，不能删除。</p>
         <div class="modal-actions">
-          <button class="btn ghost" @click="deletePreview = null">取消</button>
+          <button ref="deleteCancelButton" class="btn ghost" type="button" @click="closeDeletePreview">取消</button>
           <button
             class="btn danger"
             :disabled="deleting || deletePreview.status !== 'READY'"
@@ -1179,6 +1219,10 @@ onBeforeUnmount(() => {
   font: inherit;
   resize: vertical;
   outline: none;
+}
+.textarea:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 .modal-actions { display: flex; justify-content: flex-end; gap: var(--space-1); flex-wrap: wrap; }
 .preview-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 5px; }

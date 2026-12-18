@@ -55,7 +55,7 @@ function formatDateTime(value: string): string {
           </p>
           <p v-if="device.userAgent" class="muted small mono clamp">{{ device.userAgent }}</p>
         </div>
-        <button class="btn danger" @click="revoke(device.deviceId)">撤销</button>
+        <button class="btn danger" type="button" :aria-label="`撤销设备 ${device.name}`" @click="revoke(device.deviceId)">撤销</button>
       </article>
       <p v-if="auth.devices.length === 0" class="muted">暂无登录设备。</p>
     </div>
@@ -64,11 +64,13 @@ function formatDateTime(value: string): string {
 
 <style scoped>
 .view {
+  width: 100%;
+  min-width: 0;
+  max-width: 900px;
   padding: var(--space-3);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  max-width: 900px;
 }
 h1 {
   margin: 0;
@@ -76,16 +78,22 @@ h1 {
   font-weight: 600;
 }
 .list {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
 }
 .row {
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
   padding: var(--space-2);
+}
+.row > div {
+  min-width: 0;
+  flex: 1;
 }
 .name {
   margin: 0 0 4px;
@@ -98,6 +106,7 @@ h1 {
   font-size: 12px;
 }
 .clamp {
+  width: 100%;
   max-width: 620px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -105,5 +114,25 @@ h1 {
 }
 p {
   margin: 0;
+}
+@media (max-width: 640px) {
+  .view {
+    padding: var(--space-2);
+  }
+  .row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .row > .btn {
+    align-self: flex-start;
+  }
+  .clamp {
+    max-width: 100%;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 </style>

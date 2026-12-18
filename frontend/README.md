@@ -46,6 +46,7 @@ src/
 │   └── layouts/                # 工作台壳、导航与应用级布局
 ├── shared/
 │   ├── api/                    # HTTP 传输、错误解析
+│   ├── composables/            # 跨领域复用的组合式能力
 │   ├── constants/              # 路由名、存储键等跨 feature 常量
 │   ├── styles/                 # 设计令牌与全局样式
 │   └── utils/                  # 无状态工具

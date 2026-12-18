@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ROUTE_NAMES } from '@/shared/constants/routes'
 import { WORKSPACE_NAV_ITEMS } from './navigation'
@@ -11,6 +11,7 @@ const router = useRouter()
 const auth = useAuthStore()
 const books = useBooksStore()
 const loadError = ref('')
+const navOpen = ref(false)
 
 const activeBookId = computed(() => {
   const routeBookId = route.params.bookId
@@ -21,12 +22,39 @@ const activeBookId = computed(() => {
 const activeRouteName = computed(() => (route.name ? String(route.name) : null))
 
 onMounted(async () => {
+  window.addEventListener('keydown', handleKeydown)
   try {
     await books.load()
   } catch {
     loadError.value = '读取书库失败，请确认后端已启动。'
   }
 })
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleKeydown)
+})
+
+watch(
+  () => route.fullPath,
+  () => {
+    navOpen.value = false
+  },
+)
+
+function closeNav() {
+  navOpen.value = false
+}
+
+function toggleNav() {
+  navOpen.value = !navOpen.value
+}
+
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && navOpen.value) {
+    event.preventDefault()
+    closeNav()
+  }
+}
 
 function handleBookChange(event: Event) {
   const target = event.target as HTMLSelectElement
@@ -44,13 +72,23 @@ async function signOut() {
 <template>
   <div class="h-full flex flex-col">
     <header class="topbar">
+      <button
+        class="btn ghost nav-toggle"
+        type="button"
+        :aria-label="navOpen ? '关闭导航' : '打开导航'"
+        :aria-expanded="navOpen"
+        aria-controls="workspace-rail"
+        @click="toggleNav"
+      >
+        {{ navOpen ? '×' : '☰' }}
+      </button>
       <div class="brand">
         <span class="brand-mark serif">知玄</span>
         <span class="brand-sub">创作工作台</span>
       </div>
       <label class="book-switch" title="切换书籍">
         <span class="muted small">书</span>
-        <select :value="activeBookId ?? ''" @change="handleBookChange">
+        <select :value="activeBookId ?? ''" aria-label="切换书籍" @change="handleBookChange">
           <option v-if="!books.items.length" value="">尚未选择书籍</option>
           <option v-for="book in books.items" :key="book.id" :value="book.id">
             {{ book.title }}
@@ -63,11 +101,12 @@ async function signOut() {
       <span class="avatar serif" :title="auth.session?.displayName ?? auth.marker?.displayName ?? undefined">
         {{ (auth.session?.displayName ?? auth.marker?.displayName)?.slice(0, 1) ?? '作' }}
       </span>
-      <button class="btn ghost" @click="signOut">退出</button>
+      <button class="btn ghost" type="button" @click="signOut">退出</button>
     </header>
+    <div v-if="navOpen" class="nav-scrim" aria-hidden="true" @click="closeNav" />
     <p v-if="loadError" class="alert layout-alert">{{ loadError }}</p>
-    <div class="min-h-0 flex-1 grid grid-cols-[216px_1fr]">
-      <nav class="rail" aria-label="工作台导航">
+    <div class="workspace-grid min-h-0 flex-1 grid grid-cols-[216px_1fr]">
+      <nav id="workspace-rail" class="rail" :class="{ open: navOpen }" aria-label="工作台导航">
         <p class="rail-head">工作台</p>
         <RouterLink
           v-for="item in WORKSPACE_NAV_ITEMS"
@@ -79,6 +118,7 @@ async function signOut() {
               ? { name: item.name, params: { bookId: activeBookId } }
               : { name: ROUTE_NAMES.books }
           "
+          @click="closeNav"
         >
           <span class="nav-icon">{{ item.icon }}</span
           >{{ item.label }}
@@ -90,7 +130,7 @@ async function signOut() {
             {{ books.currentBook.chapterCount }} 章 ·
             {{ books.currentBook.wordCount.toLocaleString('zh-CN') }} 字
           </p>
-          <RouterLink class="btn ghost small" :to="{ name: ROUTE_NAMES.books }">全部书籍</RouterLink>
+          <RouterLink class="btn ghost small" :to="{ name: ROUTE_NAMES.books }" @click="closeNav">全部书籍</RouterLink>
         </div>
       </nav>
       <main class="min-w-0 overflow-auto">
@@ -134,12 +174,27 @@ async function signOut() {
   border-radius: 8px;
   background: var(--paper);
 }
+.book-switch:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
 .book-switch select {
   max-width: 240px;
   border: 0;
   outline: none;
   background: transparent;
   font: inherit;
+}
+.book-switch select:focus-visible {
+  outline: none;
+}
+.nav-toggle {
+  display: none;
+  flex: none;
+  padding: 0;
+}
+.nav-scrim {
+  display: none;
 }
 .spacer {
   flex: 1;
@@ -216,11 +271,75 @@ async function signOut() {
   margin-inline: var(--space-1);
 }
 @media (max-width: 760px) {
+  .topbar {
+    gap: var(--space-1);
+    padding: 0 var(--space-1);
+  }
+  .nav-toggle {
+    width: 36px;
+    height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .brand {
+    min-width: 0;
+    flex: none;
+  }
+  .brand-mark {
+    font-size: 18px;
+    letter-spacing: 1px;
+  }
+  .brand-sub,
+  .topbar > .tag,
+  .avatar,
+  .spacer {
+    display: none;
+  }
+  .book-switch {
+    flex: 1;
+    min-width: 0;
+    gap: 4px;
+    padding: 3px 6px;
+  }
+  .book-switch select {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+  }
+  .topbar > .btn:not(.nav-toggle) {
+    padding-inline: var(--space-1);
+  }
+  .workspace-grid,
   .grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .rail {
-    display: none;
+    position: fixed;
+    z-index: 40;
+    top: 56px;
+    bottom: 0;
+    left: 0;
+    width: min(270px, 84vw);
+    display: flex;
+    visibility: hidden;
+    transform: translateX(-100%);
+    box-shadow: 18px 0 36px rgba(15, 23, 42, 0.16);
+    transition:
+      transform 180ms ease,
+      visibility 0s linear 180ms;
+  }
+  .rail.open {
+    visibility: visible;
+    transform: translateX(0);
+    transition-delay: 0s;
+  }
+  .nav-scrim {
+    position: fixed;
+    z-index: 35;
+    inset: 56px 0 0;
+    display: block;
+    background: rgba(15, 23, 42, 0.34);
   }
 }
 </style>
